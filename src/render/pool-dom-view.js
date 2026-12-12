@@ -205,7 +205,7 @@ export class PoolDomView {
 
       // Area-preserving incompressible liquid jelly squash & stretch along `stretchAngleRad`
       const deform = b.jellyDeform || 0;
-      const sx = Math.max(0.58, 1 + deform);
+      const sx = Math.max(0.50, 1 + deform);
       const sy = 1 / sx;
       const stretchDeg = ((b.stretchAngleRad || 0) * 180) / Math.PI;
 

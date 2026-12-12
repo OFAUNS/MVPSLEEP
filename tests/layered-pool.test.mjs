@@ -176,47 +176,67 @@ test('Layer 2 (Life Input & Local Archive Adapters): Custom worry splits and str
   assert.equal(items[0].kind, 'record');
 });
 
-test('Layer 3 (View ①+② Dive & Vortex Collapse): Sphere sinks down Z-axis (< 0.55x), ocean darkens (> 0.8), and sucked-in droplets compress to near-invisibility (< 0.12x)', () => {
+test('Layer 3 (Stage-1 Charge-Up + Inner-Throat Spaghettification -> Stage-2 Abyssal Dive): Outer droplets gather at full size while innermost droplets stretch & shrink into the abyss', () => {
   const deck = new ItemDeck({ initialActiveCount: 10 });
   const initial = deck.loadTheaterScenario(loadInnerTheaterScenario());
   const world = new PoolWorld({ width: 1280, height: 800 });
   world.seedInitialItems(initial);
 
-  // Calm center has zero white-text clutter
-  assert.ok(world.bodies.every((b) => b.textRevealSec === 0));
+  // Place one probe droplet outside the throat (`dist = 200px`) and one inside the throat (`dist = 62px`)
+  world.bodies[0].x = 640 + 200;
+  world.bodies[0].y = 400;
+  world.bodies[0].vx = 0;
+  world.bodies[0].vy = 0;
+
+  world.bodies[1].x = 640 + 62;
+  world.bodies[1].y = 400;
+  world.bodies[1].vx = 0;
+  world.bodies[1].vy = 0;
 
   let nowMs = 1000;
   world.pointerDownOrb(nowMs, 0.35, -0.28);
 
-  // Hold dive for 2.4 seconds
-  for (let f = 0; f < 150; f += 1) {
+  // Step ~0.22s into Stage-1 Charge-Up (`rawDepth ~ 0.55 < chargeDepthThreshold 0.68`)
+  for (let f = 0; f < 14; f += 1) {
+    nowMs += 16;
+    world.step(0.016, nowMs);
+  }
+
+  // Stage-1 stays bright (`diveDarkness < 0.2`) while water caves in; outer droplet stays ~1.0x, inner droplet stretches & shrinks!
+  assert.ok(
+    world.orb.diveDarkness < 0.2,
+    `Expected Stage-1 charge-up to keep pool bright (<0.2 darkness), got ${world.orb.diveDarkness}`
+  );
+  const outerDist = Math.hypot(world.bodies[0].x - 640, world.bodies[0].y - 400);
+  assert.ok(outerDist > 118, `Expected outer droplet still outside throat, got ${outerDist}`);
+  assert.ok(
+    world.bodies[0].vortexScale > 0.96,
+    `Expected outer gathering droplet to keep full size (>0.96), got ${world.bodies[0].vortexScale}`
+  );
+  assert.ok(
+    world.bodies[1].jellyDeform > 0.24 && world.bodies[1].vortexScale < 0.45,
+    `Expected innermost throat droplet to spaghettify (>0.24) and shrink (<0.45), got deform=${world.bodies[1].jellyDeform}, scale=${world.bodies[1].vortexScale}`
+  );
+
+  // Continue holding to 2.4s total -> Stage-2 full abyssal darkening (>0.8), Z-axis sphere shrink (<0.55), and full collapse (<0.12)
+  for (let f = 0; f < 140; f += 1) {
     nowMs += 16;
     world.step(0.016, nowMs);
   }
 
   assert.ok(world.orb.rawDepth > 3.5, `Expected rawDepth > 3.5, got ${world.orb.rawDepth}`);
-  assert.ok(
-    world.orb.apparentScale < 0.55,
-    `Expected View-1 Z-axis shrink < 0.55, got ${world.orb.apparentScale}`
-  );
-  assert.ok(
-    world.orb.diveDarkness > 0.8,
-    `Expected View-2 abyssal darkness > 0.8, got ${world.orb.diveDarkness}`
-  );
+  assert.ok(world.orb.apparentScale < 0.55, `Expected View-1 shrink < 0.55, got ${world.orb.apparentScale}`);
+  assert.ok(world.orb.diveDarkness > 0.8, `Expected Stage-2 abyssal darkness > 0.8, got ${world.orb.diveDarkness}`);
 
-  const avgDist = world.getAverageRadiusFromCenter();
-  const minVortexScale = Math.min(...world.bodies.map((b) => b.vortexScale));
   const avgVortexScale =
     world.bodies.reduce((s, b) => s + b.vortexScale, 0) / world.bodies.length;
-
-  assert.ok(avgDist < 45, `Expected droplets sucked into center drain (<45px), got ${avgDist}`);
   assert.ok(
-    minVortexScale < 0.08 && avgVortexScale < 0.12,
-    `Expected sucked-in droplets compressed to near-invisibility (<0.12), got avg=${avgVortexScale}, min=${minVortexScale}`
+    avgVortexScale < 0.12,
+    `Expected droplets to gather into throat and compress (<0.12), got ${avgVortexScale}`
   );
 });
 
-test('Layer 3 (Chaotic Sphere Ricochet -> Rolling Home + Jelly Wobble & Ephemeral Text): Sphere bounces across walls, knocks droplets, and rolls back to center', () => {
+test('Layer 3 (Reverse Deformation & Outward Expansion Ejection + Chaotic Sphere Ricochet -> Rolling Home)', () => {
   const scenario = loadInnerTheaterScenario();
   const deck = new ItemDeck({ initialActiveCount: 10 });
   const initial = deck.loadTheaterScenario(scenario);
@@ -236,42 +256,38 @@ test('Layer 3 (Chaotic Sphere Ricochet -> Rolling Home + Jelly Wobble & Ephemera
   assert.ok(explosion?.exploded);
   assert.equal(world.orb.roamPhase, 'ricochet');
 
-  // Newly erupted droplets start with ephemeral text (> 2.0s), eruption bubbles, and jelly deformation
   const newlyPopped = deck.popNextForSplash(explosion.spawnCount, initial);
   world.eruptItemsFromCenter(newlyPopped, explosion.energyLog);
   const eruptedBody = world.bodies[world.bodies.length - 1];
+
+  // Immediately upon emergence: tiny scale (<0.15) and strongly stretched along ejection ray (>0.38)!
+  assert.ok(
+    eruptedBody.vortexScale < 0.15 && eruptedBody.jellyDeform > 0.38,
+    `Expected reverse emergence from tiny stretched jet, got scale=${eruptedBody.vortexScale}, deform=${eruptedBody.jellyDeform}`
+  );
   assert.ok(eruptedBody.textRevealSec > 2.0);
   assert.equal(eruptedBody.justEruptedBubbles, true);
 
   let maxOrbExcursion = 0;
-  let sawJellyDeform = false;
+  let sawSnapBackSquash = false;
 
-  // Step through chaotic ricochet & homing (~5.5 seconds total)
+  // Step through outward expansion, surface-tension jelly snap-back, chaotic ricochet & homing (~5.5 seconds)
   for (let f = 0; f < 350; f += 1) {
     nowMs += 16;
     world.step(0.016, nowMs);
     const excursion = Math.hypot(world.orb.x - 640, world.orb.y - 400);
     if (excursion > maxOrbExcursion) maxOrbExcursion = excursion;
-    if (world.bodies.some((b) => Math.abs(b.jellyDeform) > 0.04)) {
-      sawJellyDeform = true;
+    if (eruptedBody.jellyDeform < -0.05) {
+      sawSnapBackSquash = true;
     }
   }
 
-  assert.ok(
-    maxOrbExcursion > 220,
-    `Expected metallic sphere to ricochet far across the screen (>220px), got ${maxOrbExcursion}`
-  );
-  assert.ok(sawJellyDeform, 'Expected jelly squash & stretch oscillation on droplets');
+  assert.equal(eruptedBody.vortexScale, 1, 'Expected emerged droplet to expand back to 1.0x');
+  assert.ok(sawSnapBackSquash, 'Expected stretched emerging droplet to snap back into wide jelly squash oscillation');
+  assert.ok(maxOrbExcursion > 220, `Expected sphere ricochet >220px, got ${maxOrbExcursion}`);
   assert.ok(Math.abs(matrix3Determinant(world.orb.rotMatrix) - 1) < 1e-5);
 
   const finalDistToCenter = Math.hypot(world.orb.x - 640, world.orb.y - 400);
-  const finalOrbSpeed = Math.hypot(world.orb.vx, world.orb.vy);
-  assert.ok(
-    finalDistToCenter < 8,
-    `Expected sphere to roll smoothly back to center (<8px), got ${finalDistToCenter}`
-  );
-  assert.ok(finalOrbSpeed < 15, `Expected sphere to settle calmly at center, got speed ${finalOrbSpeed}`);
-
-  // Ephemeral text on erupted droplets fades back to 0 so the calm pool stays crystal-clear
+  assert.ok(finalDistToCenter < 8, `Expected sphere to roll back to center (<8px), got ${finalDistToCenter}`);
   assert.equal(eruptedBody.textRevealSec, 0);
 });

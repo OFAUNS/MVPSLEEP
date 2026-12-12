@@ -166,6 +166,11 @@ export class PoolWorld {
       scale: initialScale,
       vortexScale: 1,
       vortexAlpha: 1,
+      isEmerging: false,
+      emergeSnapped: false,
+      emergeOriginX: x,
+      emergeOriginY: y,
+      emergeAgeSec: 0,
       jellyDeform: initialJellyVel !== 0 ? 0.18 : 0,
       jellyVel: initialJellyVel,
       stretchAngleRad: Math.atan2(vy || 0.01, vx || 1),
@@ -234,6 +239,7 @@ export class PoolWorld {
     const cy = this.orb.y;
     const baseSpeed = this.tuning.orb.reboundBlastSpeed * (0.62 + 0.42 * releaseEnergyLog);
     const spawnRevealSec = this.tuning.droplet?.revealOnSpawnSec ?? 2.6;
+    const spaghettiMax = this.tuning.vortex?.spaghettiMaxDeform ?? 0.50;
     const addedIds = [];
 
     poolItems.forEach((item, idx) => {
@@ -241,7 +247,7 @@ export class PoolWorld {
         (idx / Math.max(1, poolItems.length)) * Math.PI * 2 +
         this.timeSec * 2.7 +
         Math.sin(idx * 8.3) * 0.32;
-      const launchDist = 18 + (idx % 3) * 10;
+      const launchDist = 10 + (idx % 3) * 5;
       const massFactor = 1 / Math.sqrt(item.shape?.mass || 1);
       const speed = baseSpeed * (0.78 + ((idx * 31) % 38) / 100) * massFactor;
 
@@ -251,14 +257,24 @@ export class PoolWorld {
         cy + Math.sin(angle) * launchDist,
         Math.cos(angle) * speed,
         Math.sin(angle) * speed,
-        0.12,
+        1,
         this.timeSec + idx * 0.85,
         {
           textRevealSec: spawnRevealSec,
           eruptBubbles: true,
-          initialJellyVel: 4.2,
+          initialJellyVel: 0,
         }
       );
+      // Reverse abyssal emergence: emerge from tiny point, radially stretched along ejection ray, expanding outward!
+      body.vortexScale = 0.04;
+      body.vortexAlpha = 0.32;
+      body.isEmerging = true;
+      body.emergeSnapped = false;
+      body.emergeOriginX = cx;
+      body.emergeOriginY = cy;
+      body.emergeAgeSec = 0;
+      body.stretchAngleRad = angle;
+      body.jellyDeform = spaghettiMax;
       body.angularVel = (idx % 2 === 0 ? 1 : -1) * (26 + (idx % 3) * 12);
       this.bodies.push(body);
       addedIds.push(item.id);
@@ -408,6 +424,8 @@ export class PoolWorld {
     const cy = this.orb.y;
     const blastBase = this.tuning.orb.reboundBlastSpeed * (0.6 + 0.48 * energyLog);
     const hitRevealSec = (this.tuning.droplet?.revealOnHitSec ?? 1.6) * 0.75;
+    const throatR = this.tuning.vortex?.throatRadiusPx ?? 118;
+    const spaghettiMax = this.tuning.vortex?.spaghettiMaxDeform ?? 0.50;
 
     this.bodies.forEach((b, idx) => {
       let dx = b.x - cx;
@@ -437,11 +455,25 @@ export class PoolWorld {
       b.vy = dirY * speed;
       b.angularVel = (idx % 2 === 0 ? 1 : -1) * (28 + energyLog * 14) * lightBoost;
       b.stretchAngleRad = Math.atan2(b.vy, b.vx);
-      b.jellyVel = 3.8;
 
-      // Sucked-in droplets briefly shimmer as they explode out of the singularity
-      if (dist < 110) {
+      // Sucked-in droplets reverse their suction: shoot out from tiny point stretched along ray & expand outward!
+      if (dist < throatR * 1.12 || b.vortexScale < 0.85) {
+        if (dist < 12) {
+          b.x = cx + dirX * 12;
+          b.y = cy + dirY * 12;
+        }
+        b.vortexScale = Math.min(b.vortexScale, 0.12);
+        b.vortexAlpha = Math.max(0.32, b.vortexAlpha);
+        b.isEmerging = true;
+        b.emergeSnapped = false;
+        b.emergeOriginX = cx;
+        b.emergeOriginY = cy;
+        b.emergeAgeSec = 0;
+        b.jellyDeform = spaghettiMax;
+        b.jellyVel = 0;
         b.textRevealSec = Math.max(b.textRevealSec, hitRevealSec);
+      } else {
+        b.jellyVel = 3.8;
       }
     });
 
@@ -514,13 +546,22 @@ export class PoolWorld {
       this.orb.rawDepth = 0;
     }
 
-    // View ① + View ② Hybrid:
-    // - Ocean darkens into abyssal trench (`diveDarkness` -> 1)
-    // - Sphere genuinely sinks down along Z-axis (`apparentScale` -> 0.38x), and pops (`1.32x`) on breach!
+    // View ① + View ② Hybrid with Stage-1 Charge-Up Basin (`0 -> chargeDepthThreshold`):
+    // - First ~0.45s stays bright so you clearly see the water surface cave in and gather inward;
+    // - Past `chargeDepthThreshold`, ocean plunges into deep-sea darkness (`diveDarkness` -> 1)!
     const energyLog = Math.log2(1 + this.orb.rawDepth * 1.85);
     const darkenRate = this.tuning.orb.abyssDarkenRate ?? 0.56;
-    const targetDarkness =
-      this.orb.rawDepth > 0.01 ? 1 - Math.exp(-this.orb.rawDepth * darkenRate) : 0;
+    const chargeThresh = this.tuning.orb.chargeDepthThreshold ?? 0.68;
+    let targetDarkness = 0;
+    if (this.orb.rawDepth > 0.01) {
+      if (this.orb.rawDepth <= chargeThresh) {
+        const cRatio = this.orb.rawDepth / Math.max(0.1, chargeThresh);
+        targetDarkness = 0.14 * cRatio * cRatio;
+      } else {
+        const excessDepth = this.orb.rawDepth - chargeThresh * 0.72;
+        targetDarkness = Math.max(0.14, 1 - Math.exp(-excessDepth * darkenRate * 1.18));
+      }
+    }
     this.orb.diveDarkness +=
       (targetDarkness - this.orb.diveDarkness) * (1 - Math.exp(-11 * clampedDt));
 
@@ -695,16 +736,19 @@ export class PoolWorld {
       clampedDt
     );
 
-    // 3. Update Translucent Liquid-Glass Droplets (Vortex Collapse, Cue-Ball Hits, Jelly Wobble, Text Timers)
+    // 3. Update Translucent Liquid-Glass Droplets (Outer Gathering -> Inner-Throat Spaghettification -> Reverse Expanding Ejection)
     const cx = this.orb.x;
     const cy = this.orb.y;
     const wallRest = this.tuning.physics.wallRestitution;
     const collapseMinScale = this.tuning.vortex?.collapseMinScale ?? 0.03;
     const collapseMinAlpha = this.tuning.vortex?.collapseMinAlpha ?? 0.02;
-    const collapseBaseR = this.tuning.vortex?.collapseRadiusPx ?? 230;
+    const throatR = this.tuning.vortex?.throatRadiusPx ?? 118;
+    const disappearR = this.tuning.vortex?.disappearRadiusPx ?? 30;
+    const spaghettiMax = this.tuning.vortex?.spaghettiMaxDeform ?? 0.50;
+    const emergeExpandR = this.tuning.vortex?.emergeExpandRadiusPx ?? 170;
     const jStiff = this.tuning.droplet?.jellyStiffness ?? 185;
     const jDamp = this.tuning.droplet?.jellyDamping ?? 9.2;
-    const maxJelly = this.tuning.droplet?.maxJellyDeform ?? 0.36;
+    const maxJelly = this.tuning.droplet?.maxJellyDeform ?? 0.52;
     const revealOnHitSec = this.tuning.droplet?.revealOnHitSec ?? 1.6;
 
     for (let i = 0; i < this.bodies.length; i += 1) {
@@ -717,8 +761,16 @@ export class PoolWorld {
         b.textRevealSec = Math.max(0, b.textRevealSec - clampedDt);
       }
 
-      // Integrate spring-damper jelly squash & stretch oscillator
-      if (Math.abs(b.jellyDeform) > 0.0005 || Math.abs(b.jellyVel) > 0.002) {
+      const distFromOrbNow = Math.hypot(cx - b.x, cy - b.y);
+      const controlledByDrain = this.orb.rawDepth > 0.04 && distFromOrbNow <= throatR;
+      const controlledByJet = this.orb.rawDepth <= 0.04 && b.isEmerging && !b.emergeSnapped;
+
+      // Integrate spring-damper jelly squash & stretch oscillator when not actively stretched by abyss throat / jet
+      if (
+        !controlledByDrain &&
+        !controlledByJet &&
+        (Math.abs(b.jellyDeform) > 0.0005 || Math.abs(b.jellyVel) > 0.002)
+      ) {
         b.jellyVel += (-jStiff * b.jellyDeform - jDamp * b.jellyVel) * clampedDt;
         b.jellyDeform = Math.max(-maxJelly, Math.min(maxJelly, b.jellyDeform + b.jellyVel * clampedDt));
         if (Math.abs(b.jellyDeform) < 0.0015 && Math.abs(b.jellyVel) < 0.008) {
@@ -728,59 +780,109 @@ export class PoolWorld {
       }
 
       if (this.orb.rawDepth > 0.04) {
-        // VORTEX SINGULARITY SUCTION & COMPRESSION TO NEAR-INVISIBILITY (zero hard ring barrier!)
+        b.isEmerging = false;
+        b.emergeSnapped = false;
+
         const toCenterX = cx - b.x;
         const toCenterY = cy - b.y;
-        const dist = Math.hypot(toCenterX, toCenterY);
+        const dist = distFromOrbNow;
         const nx = dist > 0.5 ? toCenterX / dist : 1;
         const ny = dist > 0.5 ? toCenterY / dist : 0;
 
         if (dist > 3) {
+          const innerGravityBoost = dist <= throatR ? 1.32 : 1.0;
           const pull =
             this.tuning.orb.suctionStrength *
-            (0.55 + 0.72 * energyLog) *
-            Math.min(1.85, 0.38 + dist / 185) *
+            innerGravityBoost *
+            (0.58 + 0.72 * energyLog) *
+            Math.min(1.85, 0.42 + dist / 190) *
             Math.sqrt(b.invMass);
           b.vx += nx * pull * clampedDt;
           b.vy += ny * pull * clampedDt;
 
-          // Taper swirl near the throat so centrifugal force never blocks droplets from entering the singularity
-          const throatTaper = Math.min(1.15, dist / 95);
+          // Taper swirl sharply once inside the innermost throat so droplets plunge straight down the abyss
+          const throatTaper =
+            dist <= throatR ? Math.pow(Math.max(0, dist / throatR), 1.35) * 0.85 : Math.min(1.15, dist / 115);
           const swirl =
-            this.tuning.orb.vortexSwirlStrength * (0.48 + 0.52 * energyLog) * throatTaper;
+            this.tuning.orb.vortexSwirlStrength * (0.45 + 0.50 * energyLog) * throatTaper;
           b.vx += -ny * swirl * clampedDt;
           b.vy += nx * swirl * clampedDt;
         }
 
-        // Strong abyssal funnel drag + direct throat capture inside 42px
         b.vx *= Math.pow(0.24, clampedDt);
         b.vy *= Math.pow(0.24, clampedDt);
-        if (dist < 42 && dist > 1.5) {
-          const captureStep = Math.min(dist * 0.32, (90 + energyLog * 55) * clampedDt);
+        if (dist < 48 && dist > 1.5) {
+          const captureStep = Math.min(dist * 0.34, (98 + energyLog * 58) * clampedDt);
           b.x += nx * captureStep;
           b.y += ny * captureStep;
         }
 
-        // Exponential compression of scale & opacity as droplets spiral down the drain!
-        const collapseR = collapseBaseR * (1 + energyLog * 0.28);
-        const normDist = Math.min(1, dist / Math.max(45, collapseR));
-        const depthBlend = Math.min(1, this.orb.rawDepth / 0.75);
-        const curve = Math.pow(normDist, 1.55 + energyLog * 0.55);
+        if (dist > throatR) {
+          // OUTER GATHERING ZONE: Keep 100% full droplet size & clarity while rushing inward to crowd the rim!
+          const vLerp = 1 - Math.exp(-14 * clampedDt);
+          b.vortexScale += (1 - b.vortexScale) * vLerp;
+          b.vortexAlpha += (1 - b.vortexAlpha) * vLerp;
+        } else {
+          // INNERMOST ABYSSAL THROAT (`dist <= throatR`): Spaghettify toward the hole & shrink into the abyss!
+          const t = Math.max(0, Math.min(1, dist / throatR)); // 1 at throat lip -> 0 at center singularity
+          const inward = 1 - t;
+          const depthGate = Math.min(1, this.orb.rawDepth / 0.36);
 
-        const targetVScale = 1 - depthBlend * (1 - (collapseMinScale + (1 - collapseMinScale) * curve));
-        const targetVAlpha = 1 - depthBlend * (1 - (collapseMinAlpha + (1 - collapseMinAlpha) * curve));
-        const vLerp = 1 - Math.exp(-16 * clampedDt);
+          const rawScale = collapseMinScale + (1 - collapseMinScale) * Math.pow(t, 1.85);
+          let rawAlpha = 0.84 + 0.16 * t;
+          if (dist < disappearR) {
+            const td = Math.max(0, dist / Math.max(6, disappearR));
+            rawAlpha = collapseMinAlpha + (0.84 - collapseMinAlpha) * Math.pow(td, 1.65);
+          }
 
-        b.vortexScale += (targetVScale - b.vortexScale) * vLerp;
-        b.vortexAlpha += (targetVAlpha - b.vortexAlpha) * vLerp;
+          const targetVScale = 1 - depthGate * (1 - rawScale);
+          const targetVAlpha = 1 - depthGate * (1 - rawAlpha);
+          const vLerp = 1 - Math.exp(-18 * clampedDt);
 
-        // Tangential spaghettification stretch along spiral flow
-        b.stretchAngleRad = Math.atan2(b.vy, b.vx);
-        const targetStretch = Math.min(maxJelly, (1 - normDist) * 0.26 * depthBlend);
-        b.jellyDeform += (targetStretch - b.jellyDeform) * (1 - Math.exp(-10 * clampedDt));
+          b.vortexScale += (targetVScale - b.vortexScale) * vLerp;
+          b.vortexAlpha += (targetVAlpha - b.vortexAlpha) * vLerp;
+
+          // Stretch droplet into a long liquid teardrop pointing directly down into the abyssal hole
+          b.stretchAngleRad = Math.atan2(ny * 0.82 + nx * 0.18, nx * 0.82 - ny * 0.18);
+          const stretchCurve = Math.sin(Math.min(1, inward * 1.45) * Math.PI * 0.5);
+          const targetStretch = Math.min(maxJelly, spaghettiMax * stretchCurve * depthGate);
+          b.jellyDeform += (targetStretch - b.jellyDeform) * (1 - Math.exp(-18 * clampedDt));
+          b.jellyVel = 0;
+        }
       } else {
-        // Recover smoothly from vortex compression back to full crystal-clear droplet size!
-        if (b.vortexScale < 0.999 || b.vortexAlpha < 0.999) {
+        // REVERSE DEFORMATION & OUTWARD EXPANSION EJECTION (`b.isEmerging`)
+        if (b.isEmerging) {
+          b.emergeAgeSec += clampedDt;
+          const outDist = Math.hypot(b.x - b.emergeOriginX, b.y - b.emergeOriginY);
+          const uDist = outDist / Math.max(60, emergeExpandR);
+          const uTime = b.emergeAgeSec / 0.44;
+          const u = Math.min(1, Math.max(uDist, uTime));
+
+          b.vortexAlpha = Math.min(1, 0.28 + u * 3.2);
+          const easeExpand = 1 - Math.pow(1 - u, 2.2);
+          b.vortexScale = 0.04 + 0.96 * easeExpand;
+
+          if (Math.hypot(b.vx, b.vy) > 12) {
+            b.stretchAngleRad = Math.atan2(b.vy, b.vx);
+          }
+
+          if (u < 0.72) {
+            const jetHold = 1 - (u / 0.72) * 0.52;
+            b.jellyDeform = Math.min(maxJelly, spaghettiMax * jetHold);
+            b.jellyVel = 0;
+          } else if (!b.emergeSnapped) {
+            // Surface-tension snap-back: transitions from elongated jet into wide jelly wobble!
+            b.emergeSnapped = true;
+            b.jellyVel = -7.6;
+          }
+
+          if (u >= 1) {
+            b.vortexScale = 1;
+            b.vortexAlpha = 1;
+            b.isEmerging = false;
+            b.emergeSnapped = false;
+          }
+        } else if (b.vortexScale < 0.999 || b.vortexAlpha < 0.999) {
           const recLerp = 1 - Math.exp(-13 * clampedDt);
           b.vortexScale += (1 - b.vortexScale) * recLerp;
           b.vortexAlpha += (1 - b.vortexAlpha) * recLerp;
@@ -917,63 +1019,71 @@ export class PoolWorld {
       }
     }
 
-    // 4. Mass-weighted momentum-conserving collisions between liquid droplets (with jelly wobble!)
+    // 4. Mass-weighted collisions: active normally at surface, AND active in the outer gathering zone
+    //    during a dive so full-sized droplets crowd around the rim while innermost ones slip into the abyss!
     const cardRest = this.tuning.physics.cardRestitution;
+    const isDiving = this.orb.rawDepth > 0.04;
 
-    if (this.orb.rawDepth <= 0.04) {
-      for (let i = 0; i < this.bodies.length; i += 1) {
-        for (let j = i + 1; j < this.bodies.length; j += 1) {
-          const a = this.bodies[i];
-          const b = this.bodies[j];
-          const minSep = a.radius + b.radius;
-          const dx = b.x - a.x;
-          const dy = b.y - a.y;
-          const dist = Math.hypot(dx, dy);
+    for (let i = 0; i < this.bodies.length; i += 1) {
+      const a = this.bodies[i];
+      if (isDiving && Math.hypot(a.x - cx, a.y - cy) <= throatR * 0.95) continue;
+      if (!isDiving && a.isEmerging && a.vortexScale < 0.45) continue;
 
-          if (dist > 0.001 && dist < minSep) {
-            const nx = dx / dist;
-            const ny = dy / dist;
-            const totalInvMass = a.invMass + b.invMass;
-            const overlap = minSep - dist;
+      for (let j = i + 1; j < this.bodies.length; j += 1) {
+        const b = this.bodies[j];
+        if (isDiving && Math.hypot(b.x - cx, b.y - cy) <= throatR * 0.95) continue;
+        if (!isDiving && b.isEmerging && b.vortexScale < 0.45) continue;
 
-            a.x -= nx * overlap * (a.invMass / totalInvMass);
-            a.y -= ny * overlap * (a.invMass / totalInvMass);
-            b.x += nx * overlap * (b.invMass / totalInvMass);
-            b.y += ny * overlap * (b.invMass / totalInvMass);
+        const sepScale = isDiving ? 0.88 : 1.0;
+        const minSep = (a.radius + b.radius) * sepScale;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
 
-            const rvx = b.vx - a.vx;
-            const rvy = b.vy - a.vy;
-            const velAlongNormal = rvx * nx + rvy * ny;
+        if (dist > 0.001 && dist < minSep) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const totalInvMass = a.invMass + b.invMass;
+          const overlap = minSep - dist;
 
-            if (velAlongNormal < 0) {
-              const jImpulse = (-(1 + cardRest) * velAlongNormal) / totalInvMass;
-              a.vx -= jImpulse * a.invMass * nx;
-              a.vy -= jImpulse * a.invMass * ny;
-              b.vx += jImpulse * b.invMass * nx;
-              b.vy += jImpulse * b.invMass * ny;
+          a.x -= nx * overlap * (a.invMass / totalInvMass);
+          a.y -= ny * overlap * (a.invMass / totalInvMass);
+          b.x += nx * overlap * (b.invMass / totalInvMass);
+          b.y += ny * overlap * (b.invMass / totalInvMass);
 
-              const impact = Math.abs(velAlongNormal);
-              if (impact > 45) {
-                const colAngle = Math.atan2(ny, nx);
-                const wobble = Math.min(7.5, 1.0 + impact * 0.013);
-                a.stretchAngleRad = colAngle;
-                b.stretchAngleRad = colAngle;
-                a.jellyVel -= wobble;
-                b.jellyVel -= wobble;
-              }
-              if (impact > 150) {
-                a.textRevealSec = Math.max(a.textRevealSec, revealOnHitSec);
-                b.textRevealSec = Math.max(b.textRevealSec, revealOnHitSec);
-              }
+          const rvx = b.vx - a.vx;
+          const rvy = b.vy - a.vy;
+          const velAlongNormal = rvx * nx + rvy * ny;
 
-              if (impact > 105 && ripples.length < 22) {
-                ripples.push({
-                  normX: ((a.x + b.x) * 0.5) / this.width,
-                  normY: ((a.y + b.y) * 0.5) / this.height,
-                  radius: 0.028,
-                  strength: Math.min(0.34, impact / 850),
-                });
-              }
+          if (velAlongNormal < 0) {
+            const effRest = isDiving ? 0.25 : cardRest;
+            const jImpulse = (-(1 + effRest) * velAlongNormal) / totalInvMass;
+            a.vx -= jImpulse * a.invMass * nx;
+            a.vy -= jImpulse * a.invMass * ny;
+            b.vx += jImpulse * b.invMass * nx;
+            b.vy += jImpulse * b.invMass * ny;
+
+            const impact = Math.abs(velAlongNormal);
+            if (!isDiving && impact > 45) {
+              const colAngle = Math.atan2(ny, nx);
+              const wobble = Math.min(7.5, 1.0 + impact * 0.013);
+              a.stretchAngleRad = colAngle;
+              b.stretchAngleRad = colAngle;
+              a.jellyVel -= wobble;
+              b.jellyVel -= wobble;
+            }
+            if (!isDiving && impact > 150) {
+              a.textRevealSec = Math.max(a.textRevealSec, revealOnHitSec);
+              b.textRevealSec = Math.max(b.textRevealSec, revealOnHitSec);
+            }
+
+            if (impact > 105 && ripples.length < 22) {
+              ripples.push({
+                normX: ((a.x + b.x) * 0.5) / this.width,
+                normY: ((a.y + b.y) * 0.5) / this.height,
+                radius: 0.028,
+                strength: Math.min(0.34, impact / 850),
+              });
             }
           }
         }

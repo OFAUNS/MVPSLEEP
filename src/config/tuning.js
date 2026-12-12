@@ -21,7 +21,8 @@ export const POOL_TUNING = {
     sinkPerClick: 0.48,          // 每點一下增加的下潛深度（無上限！）
     sinkHoldRatePerSec: 1.55,    // 按住不放時每秒持續下潛速率（無上限！）
     comboWindowMs: 700,          // 連點模式下，停手超過幾毫秒即視為「放開」並破水衝出！
-    abyssDarkenRate: 0.56,       // 視角 ②：周圍水色隨深度漸入幽暗深海的消光速率
+    abyssDarkenRate: 0.56,       // 視角 ②：超過蓄力期後周圍水色沉入幽暗深海的消光速率
+    chargeDepthThreshold: 0.68,  // 前段蓄力期門檻：先呈現亮處畫面凹陷與水往中心聚集，超過後破入深淵穿梭隧道
     inwardWaveBaseSpeed: 4.8,    // 水壓波紋向球心急縮的基礎速度
     inwardWaveAccel: 2.9,        // 壓得越深時，向心穿梭波加速的倍率
     displacedRimRatio: 0.44,     // 球周圍排開水坑漏斗的高壓水壁強度
@@ -45,11 +46,14 @@ export const POOL_TUNING = {
     homeDamping: 4.9,            // 滾回正中央停穩的臨界阻尼（避免在中心來回晃動）
   },
 
-  // 3. 漩渦吸入壓縮至近乎看不見（消除一坨卡在球邊）
+  // 3. 漩渦內圈變形吸入與反向擴散彈出參數（外圈原尺寸聚攏 → 最裡圈才變形變小沒入深淵）
   vortex: {
+    throatRadiusPx: 118,         // 最內圈深淵洞口半徑：水滴擠進此範圍內才開始劇烈拉長變形並急遽縮小
+    disappearRadiusPx: 30,       // 拉長縮小過程中保持可見，直到進入最中心 30px 才淡出沒入球底
+    spaghettiMaxDeform: 0.50,    // 吸入深淵洞口與反向破水噴出時的流體最大拉伸形變幅度
+    emergeExpandRadiusPx: 170,   // 鬆手反向彈出時，從微點一路向外擴散膨脹回原尺寸的半徑區間
     collapseMinScale: 0.03,      // 水滴滑入深淵奇點時的極限壓縮比例（幾乎看不見）
     collapseMinAlpha: 0.02,      // 水滴滑入深淵中心時的最低透明度
-    collapseRadiusPx: 230,       // 進入此半徑內開始隨距離與深度指數壓縮吸入
   },
 
   // 4. 半透明液態果凍水滴、減法文字浮現與出水氣泡參數
@@ -58,7 +62,7 @@ export const POOL_TUNING = {
     revealOnHitSec: 1.6,         // 被金屬母球或高速撞擊時，短句被撞醒浮現的秒數
     jellyStiffness: 185,         // 果凍 Q 彈壓扁拉伸的彈簧剛性
     jellyDamping: 9.2,           // 果凍震盪收斂阻尼
-    maxJellyDeform: 0.36,        // 最大壓扁／拉長形變幅度
+    maxJellyDeform: 0.52,        // 最大壓扁／拉長形變幅度（支援深淵拉伸與反向噴射）
     eruptionBubbleCount: 5,      // 每顆新水滴破水冒出時伴隨竄升的白色出水氣泡數
   },
 

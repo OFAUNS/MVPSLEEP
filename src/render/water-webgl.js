@@ -110,6 +110,7 @@ uniform float uFresnelGain;
 uniform float uMetalReflect;
 uniform float uMetalTransp;
 uniform float uWarpGain;
+uniform float uChargeThresh;
 
 out vec4 fragColor;
 
@@ -190,7 +191,7 @@ vec3 sampleChromeEnv(vec3 reflDir, vec2 wavePerturb, float darkness, float breac
   return env;
 }
 
-vec3 evalOceanColumn(vec2 worldMetricPos, float orbDist, vec2 refractOffset, float waveFocus, float energyLog, float darkness, float breach) {
+vec3 evalOceanColumn(vec2 worldMetricPos, float orbDist, float bowlCenterDepth, vec2 refractOffset, float waveFocus, float energyLog, float darkness, float breach) {
   // Pool floor recedes downward along Z-axis as you plunge deeper into the funnel
   float recedeScale = 1.0 + energyLog * 0.34;
   vec2 recededPos = worldMetricPos * recedeScale;
@@ -204,7 +205,7 @@ vec3 evalOceanColumn(vec2 worldMetricPos, float orbDist, vec2 refractOffset, flo
   floorCol.g = poolFloorTexture(floorCoordG).g;
   floorCol.b = poolFloorTexture(floorCoordB).b;
 
-  float causticExtinction = exp(-uRawOrbDepth * 0.92);
+  float causticExtinction = exp(-uRawOrbDepth * 0.82);
   float c1 = causticPattern(floorCoordG * 0.85, uTime * 0.85);
   float c2 = causticPattern(floorCoordB * 1.25 + vec2(1.7, -0.9), -uTime * 0.65);
   vec3 causticLight = vec3(0.25, 0.80, 0.98) * c1 + vec3(0.48, 0.94, 0.90) * c2 * 0.58;
@@ -212,7 +213,7 @@ vec3 evalOceanColumn(vec2 worldMetricPos, float orbDist, vec2 refractOffset, flo
   float sunBoost = 1.0 + breach * 1.18;
   floorCol += causticLight * uCausticsGain * waveFocus * causticExtinction * sunBoost * clamp(1.14 - orbDist * 0.32, 0.25, 1.25);
 
-  float colDepth = 1.0 + orbDist * 0.45 + uRawOrbDepth * 1.4;
+  float colDepth = 1.0 + orbDist * 0.45 + bowlCenterDepth + uRawOrbDepth * 1.32;
   vec3 transmittance = exp(-colDepth * vec3(0.72, 0.26, 0.15));
 
   vec3 shallowScatter = vec3(0.014, 0.084, 0.156) * (1.0 + breach * 0.55);
@@ -227,9 +228,10 @@ vec3 evalOceanColumn(vec2 worldMetricPos, float orbDist, vec2 refractOffset, flo
  * Projects concentric funnel walls, rushing speed streaks, and deep-sea micro-bubbles plunging into uOrbCenterUv!
  */
 vec3 evalAbyssWarpTunnel(vec2 orbDelta, float r, float sphereR, float energyLog, float darkness) {
-  if (uRawOrbDepth <= 0.025) return vec3(0.0);
+  float tunnelStart = max(0.25, uChargeThresh * 0.78);
+  if (uRawOrbDepth <= tunnelStart) return vec3(0.0);
 
-  float warpMix = smoothstep(0.025, 0.52, uRawOrbDepth) * uWarpGain;
+  float warpMix = smoothstep(tunnelStart, tunnelStart + 0.72, uRawOrbDepth) * uWarpGain;
   float throatMask = smoothstep(sphereR * 0.88, sphereR * 1.42, r);
   if (warpMix * throatMask <= 0.001) return vec3(0.0);
 
@@ -285,7 +287,14 @@ void main() {
   float energyLog = log2(1.0 + uRawOrbDepth * 1.85);
   float sphereR = max(0.022, uOrbRadiusUv);
 
-  // 1. View ① Expanding Displaced Water Funnel Rim + View ② Inward Log-Polar Whirlpool Normal!
+  // Stage 1 Charge-Up (0 -> uChargeThresh): Wide-screen optical concave water basin + inward water gathering!
+  float chargeRamp = smoothstep(0.008, max(0.25, uChargeThresh * 1.05), uRawOrbDepth);
+  float bowlBell = r * exp(-r * 1.32) * smoothstep(sphereR * 0.45, sphereR * 1.22, r);
+  float bowlPull = chargeRamp * (0.148 + min(0.085, energyLog * 0.04)) * bowlBell;
+  vec2 depressedWorldPos = worldMetricPos + radialDir * bowlPull;
+  float bowlCenterDepth = chargeRamp * 0.92 * exp(-r * r * 5.2);
+
+  // 1. View ① Expanding Displaced Water Funnel Rim + Converging Gathering Waves + View ② Whirlpool Normal!
   float funnelScale = max(0.05, sphereR * 1.55 + min(0.52, energyLog * 0.20));
   float uLocal = r / funnelScale;
   float ampPit = 0.05 + 0.38 * min(2.4, energyLog);
@@ -295,37 +304,59 @@ void main() {
   float dHdu = ampPit * (2.0 * uLocal) * expInner + ampRim * (2.0 * uLocal - 1.08 * uLocal * uLocal * uLocal) * expOuter;
   float dHdr = dHdu / funnelScale;
 
+  // Wide-screen converging water waves rushing inward toward the concave depression
+  float angle = atan(orbDelta.y, orbDelta.x);
+  float gatherSpeed = 6.8 + energyLog * 2.4;
+  float gatherP1 = r * 15.5 + uTime * gatherSpeed;
+  float gatherP2 = r * 25.0 + uTime * (gatherSpeed * 1.36) + sin(angle * 5.0) * 0.9;
+  float gatherMask = smoothstep(sphereR * 0.82, sphereR * 1.38, r) * smoothstep(1.32, 0.16, r);
+  float gatherWave = sin(gatherP1) * 0.64 + sin(gatherP2) * 0.36;
+  float gatherDeriv = (cos(gatherP1) * 0.64 + cos(gatherP2) * 0.36) * gatherMask * chargeRamp * 0.62;
+  float bowlSlope = chargeRamp * 0.44 * exp(-r * 2.05) * smoothstep(sphereR * 0.78, sphereR * 1.38, r);
+
   float implosionGrad = 0.0;
-  if (uRawOrbDepth > 0.02) {
+  if (uRawOrbDepth > uChargeThresh * 0.65) {
     float inwardSpeed = uInwardBaseSpeed + energyLog * uInwardAccel;
     float logR = -log(max(0.015, r));
-    float angle = atan(orbDelta.y, orbDelta.x);
     float spiralPhase = -logR * (5.5 + energyLog * 1.8) + uTime * inwardSpeed * 1.25 + angle * 2.0;
     float mask = smoothstep(sphereR * 0.85, sphereR * 1.5, r) * exp(-r * 0.5);
     implosionGrad = cos(spiralPhase) * mask * min(1.05, energyLog * 0.38);
   }
 
-  float swirlTorque = min(0.38, energyLog * 0.13) * exp(-r * 1.85) * (0.7 + 0.3 * sin(atan(orbDelta.y, orbDelta.x) * 3.0 + uTime * 6.5));
+  float swirlTorque = min(0.38, energyLog * 0.13) * exp(-r * 1.85) * (0.7 + 0.3 * sin(angle * 3.0 + uTime * 6.5));
   vec2 pressureGrad =
-    radialDir * (dHdr * 0.44 + implosionGrad * 0.56) +
+    radialDir * (dHdr * 0.44 + bowlSlope + gatherDeriv + implosionGrad * 0.56) +
     swirlDir * swirlTorque;
 
   vec2 totalSurfaceGrad = simGrad * (1.0 - uDiveDarkness * 0.32) + swellGrad + pressureGrad;
   vec3 waterNormal = normalize(vec3(-totalSurfaceGrad.x * 2.45, -totalSurfaceGrad.y * 2.45, 1.0));
   vec3 viewDir = normalize(vec3(-orbDelta * 0.35, 1.0));
 
-  // 2. Ocean Column Shading + 3-Layer Log-Polar Z-Axis Warp Tunnel!
+  // 2. Ocean Column Shading + Stage-1 Inflow Gathering Sheen + Stage-2 Log-Polar Z-Axis Warp Tunnel!
   vec2 refractOffset = waterNormal.xy * uRefraction;
   float waveFocus = clamp(1.0 + (waveH + length(simGrad) * 0.95) * 1.35, 0.35, 2.2);
   vec3 waterBodyColor = evalOceanColumn(
-    worldMetricPos,
+    depressedWorldPos,
     r,
+    bowlCenterDepth,
     refractOffset,
     waveFocus,
     energyLog,
     uDiveDarkness,
     uBreachBurst
   );
+
+  // Shimmering bright water sheets & radial rivulets converging into the sunken depression during charge-up
+  float gatherVis = chargeRamp * (1.0 - uDiveDarkness * 0.62);
+  if (gatherVis > 0.005) {
+    float gatherCrest = pow(max(0.0, gatherWave), 3.6) * gatherMask * gatherVis;
+    float inflowStream =
+      pow(max(0.0, cos(angle * 14.0 + sin(r * 6.0 + uTime * 4.5) * 0.7)), 8.0) *
+      smoothstep(0.0, 1.0, 0.5 + 0.5 * sin(r * 18.0 + uTime * gatherSpeed * 1.4)) *
+      gatherMask *
+      gatherVis;
+    waterBodyColor += vec3(0.24, 0.80, 0.98) * (gatherCrest * 0.25 + inflowStream * 0.16);
+  }
 
   waterBodyColor += evalAbyssWarpTunnel(orbDelta, r, sphereR, energyLog, uDiveDarkness);
 
@@ -368,8 +399,9 @@ void main() {
 
     vec2 lensOffset = -metalNorm.xy * sphereR * 1.38 + refractOffset * 0.5;
     vec3 magnifiedCore = evalOceanColumn(
-      worldMetricPos + lensOffset,
+      depressedWorldPos + lensOffset,
       r,
+      bowlCenterDepth * 0.5,
       refractOffset * 0.6,
       waveFocus * 1.45,
       energyLog * 0.7,
@@ -715,6 +747,7 @@ export class WaterWebGLRenderer {
     gl.uniform1f(gl.getUniformLocation(p, 'uMetalReflect'), this.tuning.water.metalReflectivity);
     gl.uniform1f(gl.getUniformLocation(p, 'uMetalTransp'), this.tuning.water.metalTransparency);
     gl.uniform1f(gl.getUniformLocation(p, 'uWarpGain'), this.tuning.water.warpTunnelIntensity ?? 0.95);
+    gl.uniform1f(gl.getUniformLocation(p, 'uChargeThresh'), this.tuning.orb.chargeDepthThreshold ?? 0.68);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
