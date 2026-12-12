@@ -1,52 +1,46 @@
-﻿# 活體水池 × Gmail 漂浮物件 Web MVP
+﻿# 活體水池 × Gmail 異形漂浮物件與無極限透明金屬球 Web MVP
 
-打開網頁 **100% 全螢幕擬真 WebGL2 光學水池 ＋ 正中央立體聚焦球 ＋ 漂浮彈跳的 Mail 圖片物件**。
+打開網頁 **100% 全螢幕擬真 WebGL2 光學水池 ＋ 正中央 3D 透明拉絲金屬滾動球 ＋ 隨機各異形狀的 Mail 漂浮物件**。
 
-- **點擊／連點（或按住）中央聚焦球**：水面拉出立體漏斗凹陷、鏡頭微聚焦、四周漂浮的圖片與信件物件被向心吸力拉往中心旋轉聚集。
-- **一鬆開（或停手）**：漏斗水坑猛烈向上反彈炸出環狀巨浪，聚集的所有物件向四面八方高速彈飛（撞牆、互撞激起水波），**且從水花中心同時冒出更多新的信件圖片物件**。
-- **登入 Google 倒入最近 Mail**：透過官方 Google Identity Services（唯讀 gmail.readonly）自動擷取最近 Gmail 信件內嵌圖片、HTML 主視覺圖片與主旨資訊化為水面漂浮物件；亦支援直接拖入電腦圖片檔。
+- **3D 透明拉絲金屬滾動球**：直接於 WebGL2 光學管線中光線追蹤渲染（外層高銳利金屬反光與拉絲微紋理、中心半透明折射放大池底水光），滑鼠滑過球面、偏心點擊或浮體撞擊時皆會驅動真實 **3D 正交旋轉矩陣滾動**。
+- **水被往下壓開的排開物理 ＋ 無極限下壓（視角 ①）**：連點或長按中央金屬球可**無上限**一直往下壓開水體——中央隨透視沉入深淵水坑、坑緣隆起阿基米德排開水冠並向外推開壓水波，四周異形物件順水坡滑入深坑漩渦；**一旦放開**，累積的無上限水壓位能一次爆發，炸飛所有物件並從水底噴出大量新物件。
+- **一鍵 Google 登入自動倒入 Gmail（隨機異形物件）**：點擊右上角 **[G 使用 Google 登入]** 授權唯讀 gmail.readonly 後，自動擷取最近 Gmail 信件圖片與主旨，化為**有機水滴石、圓泡透鏡、多邊形切角碎晶、卵石與膠囊**等不同形狀與輕重質量的漂浮物倒入水池。
 
 ---
 
 ## 四層清晰資料分層（日後修改指南）
 
-各層單向依賴、互不耦合，想改哪一塊只需動對應資料夾：
-
 1. **src/config/tuning.js（集中參數中心）**
-   - 調整水波折射率、散焦光斑（Caustics）亮度、水色深淺；
-   - 調整中心球下陷深度、吸力、鬆手炸飛速度、每次鬆手新冒出幾顆物件、同屏數量上限。
-2. **src/domain/（標準資料契約與儲備佇列層）**
-   - pool-item.js：定義唯一標準物件結構 PoolItem 與無圖信件的高質感視覺封面產生器。
-   - item-deck.js：管理「目前水面上活躍物件」與「潛伏水底待鬆手時冒出的儲備佇列（Reserve Queue）」。
+   - oauth.defaultClientId：填入你的 Google Cloud Web Client ID，全站即永久零表單一鍵登入；
+   - orb：調整無極限下壓速率、深淵透視率、排開水冠高度、3D 滾動靈敏度、鬆手爆發速度與冒出物件上限；
+   - water：調整水波阻尼、折射強度、池底散焦光斑（Caustics）與透明金屬球反射／透明度。
+2. **src/domain/（標準契約、隨機異形產生器與水底儲備佇列）**
+   - pool-item.js：統一 PoolItem 結構並為每筆資料生成獨立形狀（lob / circle / shard / gem / pebble / capsule）、碰撞半徑與物理質量。
+   - item-deck.js：管理池面活躍物件與水底待冒出佇列（Reserve Queue）。
 3. **src/adapters/（資料來源轉接層）**
-   - gmail-adapter.js：Google OAuth 唯讀授權與 Gmail 信件圖片／主旨擷取（自動過濾 1x1 追蹤像素）。日後若要新增 Google Calendar、Slack、Notion 等新來源，只需在 src/adapters/ 新增一個回傳 PoolItem[] 的檔案即可。
-   - image-drop-adapter.js：將拖入視窗的本機圖片轉為 PoolItem[]。
-   - mock-mail-adapter.js：開箱未登入時的預設高質感視覺海報與信件圖卡。
-4. **src/physics/pool-world.js（純物理模擬層，零 DOM / WebGL 耦合）**
-   - 處理中心球下陷漩渦吸力、鬆手衝擊波、浮卡撞牆與互撞彈性解算及水波脈衝事件。
+   - gmail-adapter.js：一鍵 Google Identity Services OAuth 登入與 Gmail 圖片／主旨擷取（自動過濾 1x1 追蹤像素）。
+   - image-drop-adapter.js：支援直接拖入電腦圖片檔化為異形漂浮物。
+   - mock-mail-adapter.js：開箱未登入時的 24 組預設視覺圖卡。
+4. **src/physics/pool-world.js（純物理層，零 DOM / WebGL 耦合）**
+   - 無極限下壓位能、羅德里格 3D 球體滾動正交矩陣、異形動量守恆彈性碰撞與實體球面反彈。
 5. **src/render/ & src/audio/（視聽呈現層）**
-   - water-webgl.js：原生 WebGL2 雙緩衝 2D 波動方程高度場、色散折射、菲涅耳反射、動態曲率 Caustics 與中心球次表面光。
-   - pool-dom-view.js：中央立體玻璃聚焦球與 GPU 	ransform3d 隨波傾斜圖片浮卡（徹底避開外部 Mail 圖片 WebGL CORS 限制）。
-   - water-sound.js：合成水下低通水壓、破水反彈水花與氣泡音。
+   - water-webgl.js：WebGL2 RGBA16F 雙緩衝 2D 波動方程、阿基米德排開水冠與 3D 光線追蹤透明金屬球。
+   - pool-dom-view.js：異形裁切與輪廓陰影（drop-shadow）3D 隨波搖晃渲染。
 
 ---
 
 ## 本機啟動與分層測試
 
 ``powershell
-# 執行四層自動化單元測試
 node --test tests/layered-pool.test.mjs
-
-# 啟動本機伺服器（請用 localhost 開啟以符合 Google OAuth 規範）
 node scripts/dev-server.mjs
 # 瀏覽器開啟 http://localhost:4173
 ``
 
 ---
 
-## 3 分鐘連接你自己的 Gmail（Google Cloud 免費設定）
+## 啟用一鍵 Google 登入（僅需設定一次）
 
-1. 前往 Google Cloud Console 建立或選擇一個專案 → 啟用 **Gmail API**。
-2. 前往 **OAuth consent screen（OAuth 同意畫面）** → 設為 External（Testing 測試狀態）→ 在 **Test users** 加入你自己的 Gmail 信箱。
-3. 前往 **Credentials（憑證）** → 建立 **OAuth client ID** → 應用程式類型選 **Web application** → 在 **Authorized JavaScript origins** 加入 http://localhost:4173 → 複製產生的 Client ID（結尾為 .apps.googleusercontent.com，**不需要** Client Secret）。
-4. 打開 http://localhost:4173，點擊右上角 **「倒入 Gmail」** 貼上 Client ID 並授權唯讀存取，你最近的 Mail 圖片與資訊就會直接倒入水池漂浮與冒出！
+1. 於 Google Cloud Console 啟用 **Gmail API**，並在 **OAuth consent screen → Test users** 加入你的 Gmail。
+2. 建立 **Web application** 類型的 **OAuth client ID**，於 **Authorized JavaScript origins** 加入 http://localhost:4173。
+3. 將產生的 Client ID 貼入 src/config/tuning.js 的 oauth.defaultClientId（或在網頁首次點擊「使用 Google 登入」時貼入一次），之後點擊按鈕即直接彈出 Google 帳號視窗並自動把信件倒入水池。

@@ -3,14 +3,74 @@
  * 100% pure state simulation (zero DOM, zero WebGL, zero global window dependency).
  *
  * Implements:
- * 1. Ambient floating drift + elastic wall & card-to-card bouncing
- * 2. Center Focus Orb sinking (`click` combo OR continuous `hold`) -> camera focus zoom
- *    + funnel gravity suction pulling all floating cards tightly inward
- * 3. Instant release rebound -> center orb shoots upward, radial shockwave blasts all cards
- *    across the pool, and requests `spawnCount` new items to erupt out of the center splash!
+ * 1. Polymorphic floating bodies with individual `radius` and `mass` (momentum-conserving collisions)
+ * 2. Unbounded Center Sphere Sinking (`rawDepth` in [0, infinity)) + View 1 Abyssal Perspective
+ * 3. True 3D Sphere Rolling (`rotMatrix` 3x3 orthonormal matrix via Rodrigues' rotation + Gram-Schmidt)
+ * 4. Displaced-water shockwave rebound + unbounded potential-energy eruption of new items
  */
 
 import { POOL_TUNING } from '../config/tuning.js';
+
+/**
+ * Rotate a 3D vector `v` around unit axis `k` by `angleRad` (Rodrigues' rotation formula).
+ */
+function rotateVec3(v, kx, ky, kz, cosA, sinA) {
+  const [vx, vy, vz] = v;
+  const dotKV = kx * vx + ky * vy + kz * vz;
+  const cx = ky * vz - kz * vy;
+  const cy = kz * vx - kx * vz;
+  const cz = kx * vy - ky * vx;
+  const oneMinusCos = 1 - cosA;
+  return [
+    vx * cosA + cx * sinA + kx * dotKV * oneMinusCos,
+    vy * cosA + cy * sinA + ky * dotKV * oneMinusCos,
+    vz * cosA + cz * sinA + kz * dotKV * oneMinusCos,
+  ];
+}
+
+/**
+ * Advance a column-major 3x3 rotation matrix by angular velocity `(wx, wy, wz)` over `dt`,
+ * then Gram-Schmidt orthonormalize so `det === 1` forever without drift.
+ */
+function integrateRotationMatrix3(mat, wx, wy, wz, dt) {
+  const speed = Math.hypot(wx, wy, wz);
+  if (speed < 1e-6) return;
+
+  const angle = speed * dt;
+  const kx = wx / speed;
+  const ky = wy / speed;
+  const kz = wz / speed;
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+
+  let c0 = rotateVec3([mat[0], mat[1], mat[2]], kx, ky, kz, cosA, sinA);
+  let c1 = rotateVec3([mat[3], mat[4], mat[5]], kx, ky, kz, cosA, sinA);
+
+  // Gram-Schmidt orthonormalization: c0 normalized, c1 orthogonalized, c2 = c0 x c1
+  const len0 = Math.hypot(c0[0], c0[1], c0[2]) || 1;
+  c0 = [c0[0] / len0, c0[1] / len0, c0[2] / len0];
+
+  const dot01 = c0[0] * c1[0] + c0[1] * c1[1] + c0[2] * c1[2];
+  c1 = [c1[0] - dot01 * c0[0], c1[1] - dot01 * c0[1], c1[2] - dot01 * c0[2]];
+  const len1 = Math.hypot(c1[0], c1[1], c1[2]) || 1;
+  c1 = [c1[0] / len1, c1[1] / len1, c1[2] / len1];
+
+  const c2 = [
+    c0[1] * c1[2] - c0[2] * c1[1],
+    c0[2] * c1[0] - c0[0] * c1[2],
+    c0[0] * c1[1] - c0[1] * c1[0],
+  ];
+
+  mat[0] = c0[0];
+  mat[1] = c0[1];
+  mat[2] = c0[2];
+  mat[3] = c1[0];
+  mat[4] = c1[1];
+  mat[5] = c1[2];
+  mat[6] = c2[0];
+  mat[7] = c2[1];
+  mat[8] = c2[2];
+}
 
 export class PoolWorld {
   constructor({ width = 1280, height = 800, tuning = POOL_TUNING } = {}) {
@@ -24,15 +84,20 @@ export class PoolWorld {
     this.orb = {
       x: this.width / 2,
       y: this.height / 2,
-      depth: 0,            // Smoothed current depression depth (0..1)
-      targetDepth: 0,      // Target depth driven by clicks / hold
-      reboundHeight: 0,    // Positive upward pop height right after release
+      rawDepth: 0,           // UNBOUNDED current sink depth in [0, infinity)
+      targetDepth: 0,        // UNBOUNDED target sink depth driven by clicks / hold
+      apparentScale: 1,      // View 1 perspective scale: shrinks into abyss as rawDepth grows
+      apparentRadiusPx: tuning.orb.baseRadiusPx,
+      hitRadiusPx: tuning.orb.baseRadiusPx,
+      reboundHeight: 0,      // Positive upward pop above water after release
       reboundVel: 0,
       isHeld: false,
       holdStartedMs: 0,
       comboActive: false,
       lastInteractMs: 0,
-      focusZoom: 1,
+      // 3D Rolling state (column-major 3x3 rotation matrix + angular velocity rad/s)
+      rotMatrix: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
+      omega: { x: 0.28, y: -0.22, z: 0.08 },
     };
   }
 
@@ -43,70 +108,93 @@ export class PoolWorld {
     this.orb.y = this.height / 2;
   }
 
+  createBodyFromItem(item, x, y, vx, vy, initialScale = 1, phase = 0) {
+    const shape = item.shape || {
+      widthPx: 116,
+      heightPx: 92,
+      collisionRadiusPx: 50,
+      mass: 1,
+    };
+    return {
+      id: item.id,
+      item,
+      x,
+      y,
+      vx,
+      vy,
+      width: shape.widthPx,
+      height: shape.heightPx,
+      radius: shape.collisionRadiusPx,
+      mass: shape.mass,
+      invMass: 1 / Math.max(0.25, shape.mass),
+      angleDeg: ((Math.round(x + y) * 17) % 30) - 15,
+      angularVel: (phase % 2 > 1 ? 1 : -1) * 14,
+      scale: initialScale,
+      spawnAgeSec: initialScale >= 1 ? 10 : 0,
+      phase,
+    };
+  }
+
   /**
-   * Place initial floating items nicely distributed around the pool (avoiding dead-center orb).
+   * Place initial floating items around the pool with varied orbits.
    */
   seedInitialItems(poolItems = []) {
     this.bodies = [];
     const count = poolItems.length;
     const cx = this.width / 2;
     const cy = this.height / 2;
-    const minRing = Math.min(this.width, this.height) * 0.24;
-    const maxRing = Math.min(this.width, this.height) * 0.43;
+    const minRing = Math.min(this.width, this.height) * 0.25;
+    const maxRing = Math.min(this.width, this.height) * 0.44;
 
     poolItems.forEach((item, idx) => {
-      const angle = (idx / Math.max(1, count)) * Math.PI * 2 + (idx % 2) * 0.28;
-      const dist = minRing + ((idx * 37) % 100) / 100 * (maxRing - minRing);
-      const speed = 38 + (idx % 4) * 16;
-      const moveAngle = angle + Math.PI * 0.55;
+      const angle = (idx / Math.max(1, count)) * Math.PI * 2 + (idx % 3) * 0.22;
+      const dist = minRing + (((idx * 41) % 100) / 100) * (maxRing - minRing);
+      const speed = 36 + (idx % 5) * 14;
+      const moveAngle = angle + Math.PI * 0.54;
 
-      this.bodies.push({
-        id: item.id,
-        item,
-        x: cx + Math.cos(angle) * dist,
-        y: cy + Math.sin(angle) * dist,
-        vx: Math.cos(moveAngle) * speed,
-        vy: Math.sin(moveAngle) * speed,
-        angleDeg: ((idx * 19) % 24) - 12,
-        angularVel: ((idx % 2 === 0 ? 1 : -1) * 12),
-        scale: 1,
-        spawnAgeSec: 10,
-        phase: idx * 1.17,
-      });
+      this.bodies.push(
+        this.createBodyFromItem(
+          item,
+          cx + Math.cos(angle) * dist,
+          cy + Math.sin(angle) * dist,
+          Math.cos(moveAngle) * speed,
+          Math.sin(moveAngle) * speed,
+          1,
+          idx * 1.21
+        )
+      );
     });
   }
 
   /**
-   * Erupt newly spawned items outward from the center splash!
-   * Enforces `maxActiveOnScreen` by retiring oldest outer items if needed.
+   * Erupt newly spawned polymorphic items outward from the center geyser!
    */
-  eruptItemsFromCenter(poolItems = [], blastDepth = 0.6) {
+  eruptItemsFromCenter(poolItems = [], releaseEnergyLog = 1.2) {
     const cx = this.orb.x;
     const cy = this.orb.y;
-    const baseSpeed = this.tuning.orb.reboundBlastSpeed * (0.58 + 0.5 * blastDepth);
+    const baseSpeed = this.tuning.orb.reboundBlastSpeed * (0.62 + 0.42 * releaseEnergyLog);
     const addedIds = [];
 
     poolItems.forEach((item, idx) => {
       const angle =
         (idx / Math.max(1, poolItems.length)) * Math.PI * 2 +
-        this.timeSec * 2.3 +
-        Math.sin(idx * 9.1) * 0.35;
-      const launchDist = 36 + (idx % 3) * 14;
-      const speed = baseSpeed * (0.82 + ((idx * 29) % 35) / 100);
+        this.timeSec * 2.7 +
+        Math.sin(idx * 8.3) * 0.32;
+      const launchDist = 30 + (idx % 3) * 14;
+      const massFactor = 1 / Math.sqrt(item.shape?.mass || 1);
+      const speed = baseSpeed * (0.78 + ((idx * 31) % 38) / 100) * massFactor;
 
-      this.bodies.push({
-        id: item.id,
+      const body = this.createBodyFromItem(
         item,
-        x: cx + Math.cos(angle) * launchDist,
-        y: cy + Math.sin(angle) * launchDist,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        angleDeg: 0,
-        angularVel: (idx % 2 === 0 ? 1 : -1) * (95 + (idx % 4) * 35),
-        scale: 0.25,
-        spawnAgeSec: 0,
-        phase: this.timeSec + idx * 0.9,
-      });
+        cx + Math.cos(angle) * launchDist,
+        cy + Math.sin(angle) * launchDist,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed,
+        0.22,
+        this.timeSec + idx * 0.85
+      );
+      body.angularVel = (idx % 2 === 0 ? 1 : -1) * (120 + (idx % 4) * 45);
+      this.bodies.push(body);
       addedIds.push(item.id);
     });
 
@@ -120,89 +208,100 @@ export class PoolWorld {
     return { addedIds, removedIds };
   }
 
-  /**
-   * Add dropped local images onto the pool at a given coordinate.
-   */
   dropItemsAt(poolItems = [], x = this.width * 0.5, y = this.height * 0.3) {
-    const addedIds = [];
     poolItems.forEach((item, idx) => {
       const angle = (idx / Math.max(1, poolItems.length)) * Math.PI * 2;
-      this.bodies.push({
-        id: item.id,
-        item,
-        x: x + Math.cos(angle) * 28,
-        y: y + Math.sin(angle) * 28,
-        vx: Math.cos(angle) * 160,
-        vy: Math.sin(angle) * 160,
-        angleDeg: 0,
-        angularVel: 25,
-        scale: 0.4,
-        spawnAgeSec: 0,
-        phase: idx * 1.3,
-      });
-      addedIds.push(item.id);
+      this.bodies.push(
+        this.createBodyFromItem(
+          item,
+          x + Math.cos(angle) * 28,
+          y + Math.sin(angle) * 28,
+          Math.cos(angle) * 175,
+          Math.sin(angle) * 175,
+          0.35,
+          idx * 1.3
+        )
+      );
     });
 
-    const removedIds = [];
     while (this.bodies.length > this.tuning.deck.maxActiveOnScreen) {
-      const removed = this.bodies.shift();
-      if (removed) removedIds.push(removed.id);
+      this.bodies.shift();
     }
-    return { addedIds, removedIds };
   }
 
   /**
-   * Begin pressing or clicking the center Focus Orb.
+   * Press or click the center 3D metallic sphere!
+   * `normOffsetX`, `normOffsetY` in [-1..1] represent where on the sphere the user pressed,
+   * imparting realistic 3D rolling torque while sinking WITHOUT ANY UPPER BOUND!
    */
-  pointerDownOrb(nowMs = 0) {
+  pointerDownOrb(nowMs = 0, normOffsetX = 0.2, normOffsetY = -0.15) {
     this.orb.isHeld = true;
     this.orb.holdStartedMs = nowMs;
     this.orb.comboActive = true;
     this.orb.lastInteractMs = nowMs;
     this.orb.reboundHeight = 0;
     this.orb.reboundVel = 0;
-    this.orb.targetDepth = Math.min(1, this.orb.targetDepth + this.tuning.orb.sinkPerClick);
+
+    // Unbounded depth increment!
+    this.orb.targetDepth += this.tuning.orb.sinkPerClick;
+
+    // Off-center click imparts realistic 3D rolling impulse on the sphere
+    const ox = Math.abs(normOffsetX) < 0.05 && Math.abs(normOffsetY) < 0.05 ? 0.28 : normOffsetX;
+    const oy = Math.abs(normOffsetX) < 0.05 && Math.abs(normOffsetY) < 0.05 ? -0.22 : normOffsetY;
+    const torque = this.tuning.orb.rollClickTorque;
+    this.orb.omega.x += oy * torque;
+    this.orb.omega.y += ox * torque;
+    this.orb.omega.z += (ox - oy) * 1.35;
   }
 
   /**
-   * Pointer released from the center Focus Orb.
-   * - If the user was holding continuously (>= 210ms), immediately trigger the upward rebound explosion!
-   * - If it was a quick tap (< 210ms), keep combo window open so rapid clicking sinks deeper and deeper,
-   *   then explodes automatically as soon as rapid clicking stops!
+   * Brush / drag cursor across the sphere surface -> rolls the 3D sphere smoothly in cursor direction!
    */
+  brushOrb(pointerVx = 0, pointerVy = 0) {
+    const k = this.tuning.orb.rollBrushTorque;
+    this.orb.omega.y += Math.max(-14, Math.min(14, pointerVx * k));
+    this.orb.omega.x += Math.max(-14, Math.min(14, pointerVy * k));
+  }
+
   pointerUpOrb(nowMs = 0) {
-    const wasHeldDuration = nowMs - this.orb.holdStartedMs;
+    const heldMs = nowMs - this.orb.holdStartedMs;
     this.orb.isHeld = false;
     this.orb.lastInteractMs = nowMs;
 
-    if (wasHeldDuration >= 210 && Math.max(this.orb.depth, this.orb.targetDepth) > 0.08) {
+    if (heldMs >= 210 && Math.max(this.orb.rawDepth, this.orb.targetDepth) > 0.08) {
       return this.releaseOrbNow();
     }
     return null;
   }
 
   /**
-   * Force immediate release rebound of the Focus Orb (callable directly by tests or on hold release / combo end).
+   * Release accumulated unbounded water-displacement potential energy!
    */
   releaseOrbNow() {
-    const releaseDepth = Math.max(this.orb.depth, this.orb.targetDepth);
-    if (releaseDepth <= 0.04) {
+    const releaseDepth = Math.max(this.orb.rawDepth, this.orb.targetDepth);
+    if (releaseDepth <= 0.05) {
       this.orb.isHeld = false;
       this.orb.comboActive = false;
       this.orb.targetDepth = 0;
       return null;
     }
 
+    const energyLog = Math.log2(1 + releaseDepth * 1.9);
+
     this.orb.isHeld = false;
     this.orb.comboActive = false;
     this.orb.targetDepth = 0;
-    this.orb.depth = 0;
-    this.orb.reboundVel = 6.5 + releaseDepth * 7.5;
-    this.orb.reboundHeight = 0.25 + releaseDepth * 0.55;
+    this.orb.rawDepth = 0;
+    this.orb.reboundVel = 7.2 + energyLog * 4.8;
+    this.orb.reboundHeight = Math.min(1.6, 0.32 + energyLog * 0.36);
+
+    // Energetic upward spin as the metallic sphere shoots up out of the water pit
+    this.orb.omega.x += (Math.sin(this.timeSec * 3.7) || 0.6) * (4.5 + energyLog * 2.5);
+    this.orb.omega.y += (Math.cos(this.timeSec * 2.9) || -0.7) * (4.5 + energyLog * 2.5);
 
     const cx = this.orb.x;
     const cy = this.orb.y;
-    const blastBase = this.tuning.orb.reboundBlastSpeed * (0.52 + 0.62 * releaseDepth);
+    const blastBase = this.tuning.orb.reboundBlastSpeed * (0.58 + 0.48 * energyLog);
 
     this.bodies.forEach((b, idx) => {
       let dx = b.x - cx;
@@ -210,46 +309,51 @@ export class PoolWorld {
       const dist = Math.hypot(dx, dy);
 
       if (dist < 4) {
-        const fallbackAngle = (idx / Math.max(1, this.bodies.length)) * Math.PI * 2;
-        dx = Math.cos(fallbackAngle);
-        dy = Math.sin(fallbackAngle);
+        const a = (idx / Math.max(1, this.bodies.length)) * Math.PI * 2;
+        dx = Math.cos(a);
+        dy = Math.sin(a);
       } else {
         dx /= dist;
         dy /= dist;
       }
 
-      // Slight angular scatter for energetic, organic multi-directional bouncing
       const scatter = Math.sin(idx * 7.13 + this.timeSec * 5) * 0.34;
       const cosS = Math.cos(scatter);
       const sinS = Math.sin(scatter);
       const dirX = dx * cosS - dy * sinS;
       const dirY = dx * sinS + dy * cosS;
 
-      // Closer gathered items receive stronger outward kick
-      const proximityFactor = Math.max(0.55, 1.25 - Math.min(dist, 520) / 720);
-      const speed = blastBase * proximityFactor;
+      // Lighter shards fly faster than heavy boulders!
+      const lightBoost = 1 / Math.sqrt(b.mass);
+      const proximityFactor = Math.max(0.55, 1.3 - Math.min(dist, 560) / 720);
+      const speed = blastBase * proximityFactor * lightBoost;
 
       b.vx = dirX * speed;
       b.vy = dirY * speed;
-      b.angularVel = (idx % 2 === 0 ? 1 : -1) * (110 + releaseDepth * 150);
+      b.angularVel = (idx % 2 === 0 ? 1 : -1) * (130 + energyLog * 95) * lightBoost;
     });
 
     const { minSpawnOnRelease, maxSpawnOnRelease } = this.tuning.orb;
-    const spawnCount = Math.round(
-      minSpawnOnRelease + releaseDepth * (maxSpawnOnRelease - minSpawnOnRelease)
+    const spawnCount = Math.min(
+      maxSpawnOnRelease,
+      Math.max(minSpawnOnRelease, Math.round(minSpawnOnRelease + energyLog * 2.2))
     );
 
     return {
       exploded: true,
       releaseDepth,
+      energyLog,
       spawnCount,
     };
   }
 
-  /**
-   * Cursor stirring water across `(x, y)` pushes nearby floating items & creates wake ripples.
-   */
   stirWaterAt(x, y, pointerVx = 0, pointerVy = 0) {
+    const dxOrb = x - this.orb.x;
+    const dyOrb = y - this.orb.y;
+    if (Math.hypot(dxOrb, dyOrb) <= this.orb.hitRadiusPx * 1.35) {
+      this.brushOrb(pointerVx * 0.015, pointerVy * 0.015);
+    }
+
     const pushR = this.tuning.physics.pointerPushRadiusPx;
     const forceScale = this.tuning.physics.pointerPushForce;
 
@@ -258,30 +362,27 @@ export class PoolWorld {
       const dy = b.y - y;
       const dist = Math.hypot(dx, dy);
       if (dist > 1 && dist < pushR) {
-        const falloff = 1 - dist / pushR;
+        const falloff = (1 - dist / pushR) * b.invMass;
         b.vx += (dx / dist) * forceScale * falloff * 0.08 + pointerVx * 0.14 * falloff;
         b.vy += (dy / dist) * forceScale * falloff * 0.08 + pointerVy * 0.14 * falloff;
       }
     }
   }
 
-  /**
-   * Advance simulation by `dt` seconds.
-   * Returns `{ explosion, ripples }` so the coordinator can spawn new items and inject WebGL water waves.
-   */
   step(dt, nowMs = 0) {
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
     this.timeSec += clampedDt;
     const ripples = [];
     let explosion = null;
 
-    // 1. Update Focus Orb depression or automatic combo release
+    // 1. Unbounded Focus Orb depth progression & combo release
+    const prevDepth = this.orb.rawDepth;
     if (this.orb.isHeld) {
-      this.orb.targetDepth = Math.min(
-        1,
-        this.orb.targetDepth + this.tuning.orb.sinkHoldRatePerSec * clampedDt
-      );
+      this.orb.targetDepth += this.tuning.orb.sinkHoldRatePerSec * clampedDt;
       this.orb.lastInteractMs = nowMs;
+      // Continuous vortex roll torque while pressing deep into water
+      this.orb.omega.z += 1.9 * clampedDt;
+      this.orb.omega.x += Math.sin(this.timeSec * 4.2) * 1.4 * clampedDt;
     } else if (
       this.orb.comboActive &&
       nowMs - this.orb.lastInteractMs >= this.tuning.orb.comboWindowMs
@@ -289,13 +390,39 @@ export class PoolWorld {
       explosion = this.releaseOrbNow();
     }
 
-    // Smooth depth approach & springy rebound oscillation
-    const depthLerp = 1 - Math.exp(-14 * clampedDt);
-    this.orb.depth += (this.orb.targetDepth - this.orb.depth) * depthLerp;
+    const depthLerp = 1 - Math.exp(-13 * clampedDt);
+    this.orb.rawDepth += (this.orb.targetDepth - this.orb.rawDepth) * depthLerp;
 
+    // View 1 Abyssal Perspective: sphere shrinks further down the expanding water pit!
+    this.orb.apparentScale =
+      1 / (1 + this.orb.rawDepth * this.tuning.orb.perspectiveShrinkRate);
+    this.orb.apparentRadiusPx = this.tuning.orb.baseRadiusPx * this.orb.apparentScale;
+    this.orb.hitRadiusPx = Math.max(
+      this.tuning.orb.minHitRadiusPx,
+      this.orb.apparentRadiusPx
+    );
+
+    // Emit gentle outward displaced-water ring wave around the crater rim while sinking
+    const deltaSink = this.orb.rawDepth - prevDepth;
+    if (deltaSink > 0.025) {
+      const craterR = Math.min(
+        0.45,
+        this.tuning.orb.craterBaseRadiusUv +
+          this.tuning.orb.craterExpandRate * Math.log(1 + this.orb.rawDepth * 1.5)
+      );
+      ripples.push({
+        normX: 0.5,
+        normY: 0.5,
+        radius: craterR,
+        strength: Math.min(0.16, deltaSink * 0.45),
+        isRing: true,
+      });
+    }
+
+    // Springy rebound oscillation above water surface
     if (this.orb.reboundHeight > 0.001 || Math.abs(this.orb.reboundVel) > 0.01) {
       this.orb.reboundHeight += this.orb.reboundVel * clampedDt;
-      this.orb.reboundVel -= 38 * this.orb.reboundHeight * clampedDt;
+      this.orb.reboundVel -= 40 * this.orb.reboundHeight * clampedDt;
       this.orb.reboundVel *= Math.pow(0.08, clampedDt);
       if (Math.abs(this.orb.reboundHeight) < 0.004 && Math.abs(this.orb.reboundVel) < 0.04) {
         this.orb.reboundHeight = 0;
@@ -303,33 +430,36 @@ export class PoolWorld {
       }
     }
 
-    const targetZoom = 1 + this.orb.depth * (this.tuning.orb.maxCameraZoom - 1);
-    this.orb.focusZoom += (targetZoom - this.orb.focusZoom) * (1 - Math.exp(-8 * clampedDt));
+    // 2. Integrate 3D Sphere Rolling Matrix + gentle ambient liquid roll
+    const damp = Math.exp(-this.tuning.orb.rollDamping * clampedDt);
+    this.orb.omega.x = this.orb.omega.x * damp + Math.sin(this.timeSec * 0.8) * 0.22 * clampedDt;
+    this.orb.omega.y = this.orb.omega.y * damp + Math.cos(this.timeSec * 0.65) * 0.25 * clampedDt;
+    this.orb.omega.z *= damp;
+
+    integrateRotationMatrix3(
+      this.orb.rotMatrix,
+      this.orb.omega.x,
+      this.orb.omega.y,
+      this.orb.omega.z,
+      clampedDt
+    );
 
     if (explosion) {
       ripples.push({
         normX: 0.5,
         normY: 0.5,
-        radius: 0.085,
-        strength: 0.75 + explosion.releaseDepth * 0.65,
-      });
-    } else if (this.orb.depth > 0.06) {
-      // Continuous subtle inward tension ring around the sinking center orb
-      ripples.push({
-        normX: 0.5,
-        normY: 0.5,
-        radius: 0.055,
-        strength: -0.16 * this.orb.depth,
+        radius: 0.11,
+        strength: Math.min(2.2, 0.85 + explosion.energyLog * 0.55),
       });
     }
 
-    // 2. Update floating bodies
+    // 3. Update polymorphic floating bodies
     const cx = this.orb.x;
     const cy = this.orb.y;
-    const halfW = this.tuning.physics.cardWidthPx * 0.5;
-    const halfH = this.tuning.physics.cardHeightPx * 0.5;
     const wallRest = this.tuning.physics.wallRestitution;
-    const minClusterR = this.tuning.orb.minClusterRadiusPx;
+    const energyLog = Math.log2(1 + this.orb.rawDepth * 1.8);
+    // Cluster ring tightens around the perspectively shrinking deep sphere!
+    const dynamicClusterR = this.orb.apparentRadiusPx + 24;
 
     for (let i = 0; i < this.bodies.length; i += 1) {
       const b = this.bodies[i];
@@ -338,38 +468,34 @@ export class PoolWorld {
         b.scale = Math.min(1, b.scale + clampedDt * 3.4);
       }
 
-      if (this.orb.depth > 0.04) {
-        // Centripetal gravity funnel pulling items toward the sinking Focus Orb
+      if (this.orb.rawDepth > 0.04) {
         const toCenterX = cx - b.x;
         const toCenterY = cy - b.y;
         const dist = Math.hypot(toCenterX, toCenterY) || 1;
         const nx = toCenterX / dist;
         const ny = toCenterY / dist;
 
-        if (dist > minClusterR) {
+        if (dist > dynamicClusterR) {
           const pull =
             this.tuning.orb.suctionStrength *
-            (0.35 + 0.85 * this.orb.depth) *
-            Math.min(1.5, dist / 220);
+            (0.45 + 0.65 * energyLog) *
+            Math.min(1.8, dist / 210) *
+            Math.sqrt(b.invMass);
           b.vx += nx * pull * clampedDt;
           b.vy += ny * pull * clampedDt;
         } else {
-          // Elastic rim around the sunken sphere so cards pack tightly without collapsing to 1 pixel
-          const pushOut = (minClusterR - dist) * 14;
+          const pushOut = (dynamicClusterR - dist) * 16;
           b.vx -= nx * pushOut * clampedDt;
           b.vy -= ny * pushOut * clampedDt;
         }
 
-        // Gentle vortex swirl around the funnel
-        const swirl = this.tuning.orb.vortexSwirlStrength * this.orb.depth;
+        const swirl = this.tuning.orb.vortexSwirlStrength * (0.5 + 0.55 * energyLog);
         b.vx += -ny * swirl * clampedDt;
         b.vy += nx * swirl * clampedDt;
 
-        // Extra radial damping when tightly clustered so they visibly gather & tremble
-        b.vx *= Math.pow(0.32, clampedDt);
-        b.vy *= Math.pow(0.32, clampedDt);
+        b.vx *= Math.pow(0.3, clampedDt);
+        b.vy *= Math.pow(0.3, clampedDt);
       } else {
-        // Ambient water current so floating cards gently bob & drift continuously
         const drift = this.tuning.physics.ambientDriftSpeed;
         b.vx += Math.cos(this.timeSec * 0.65 + b.phase) * drift * clampedDt;
         b.vy += Math.sin(this.timeSec * 0.52 + b.phase * 1.3) * drift * clampedDt;
@@ -381,12 +507,40 @@ export class PoolWorld {
         b.vx *= dtFactor;
         b.vy *= dtFactor;
 
-        if (speed > 260 && (i + Math.floor(this.timeSec * 20)) % 5 === 0) {
+        // Solid elastic collision with the central 3D metallic sphere at rest (never overlap its face, and transfer spin!)
+        const dxOrb = b.x - cx;
+        const dyOrb = b.y - cy;
+        const distOrb = Math.hypot(dxOrb, dyOrb);
+        const minOrbSep = this.orb.apparentRadiusPx + b.radius * 0.88;
+        if (distOrb > 0.001 && distOrb < minOrbSep) {
+          const onx = dxOrb / distOrb;
+          const ony = dyOrb / distOrb;
+          b.x = cx + onx * minOrbSep;
+          b.y = cy + ony * minOrbSep;
+          const vDotN = b.vx * onx + b.vy * ony;
+          if (vDotN < 0) {
+            b.vx -= (1 + wallRest) * vDotN * onx;
+            b.vy -= (1 + wallRest) * vDotN * ony;
+            // Knock the 3D metallic sphere into a realistic roll on impact!
+            this.orb.omega.x += ony * Math.abs(vDotN) * 0.012;
+            this.orb.omega.y -= onx * Math.abs(vDotN) * 0.012;
+            if (Math.abs(vDotN) > 70 && ripples.length < 18) {
+              ripples.push({
+                normX: (cx + onx * this.orb.apparentRadiusPx) / this.width,
+                normY: (cy + ony * this.orb.apparentRadiusPx) / this.height,
+                radius: 0.03,
+                strength: Math.min(0.32, Math.abs(vDotN) / 700),
+              });
+            }
+          }
+        }
+
+        if (speed > 250 && (i + Math.floor(this.timeSec * 20)) % 5 === 0) {
           ripples.push({
             normX: b.x / this.width,
             normY: b.y / this.height,
             radius: 0.022,
-            strength: Math.min(0.24, speed / 1800),
+            strength: Math.min(0.26, speed / 1700),
           });
         }
       }
@@ -394,51 +548,52 @@ export class PoolWorld {
       b.x += b.vx * clampedDt;
       b.y += b.vy * clampedDt;
       b.angleDeg += b.angularVel * clampedDt;
-      b.angularVel *= Math.pow(0.18, clampedDt);
-      // Gentle return toward upright readability when moving slowly
-      b.angleDeg *= Math.pow(0.75, clampedDt);
+      b.angularVel *= Math.pow(0.22, clampedDt);
 
-      // Wall bounce collisions
+      // Wall bounce using each object's individual dimensions
+      const halfW = b.width * 0.5;
+      const halfH = b.height * 0.5;
       let hitWall = false;
-      if (b.x < halfW + 10) {
-        b.x = halfW + 10;
+
+      if (b.x < halfW + 8) {
+        b.x = halfW + 8;
         b.vx = Math.abs(b.vx) * wallRest;
         hitWall = true;
-      } else if (b.x > this.width - halfW - 10) {
-        b.x = this.width - halfW - 10;
+      } else if (b.x > this.width - halfW - 8) {
+        b.x = this.width - halfW - 8;
         b.vx = -Math.abs(b.vx) * wallRest;
         hitWall = true;
       }
 
-      if (b.y < halfH + 10) {
-        b.y = halfH + 10;
+      if (b.y < halfH + 8) {
+        b.y = halfH + 8;
         b.vy = Math.abs(b.vy) * wallRest;
         hitWall = true;
-      } else if (b.y > this.height - halfH - 10) {
-        b.y = this.height - halfH - 10;
+      } else if (b.y > this.height - halfH - 8) {
+        b.y = this.height - halfH - 8;
         b.vy = -Math.abs(b.vy) * wallRest;
         hitWall = true;
       }
 
-      if (hitWall && Math.hypot(b.vx, b.vy) > 85) {
-        b.angularVel += (Math.random() - 0.5) * 90;
+      if (hitWall && Math.hypot(b.vx, b.vy) > 80) {
+        b.angularVel += (Math.random() - 0.5) * 110;
         ripples.push({
           normX: b.x / this.width,
           normY: b.y / this.height,
           radius: 0.032,
-          strength: 0.28,
+          strength: 0.3,
         });
       }
     }
 
-    // 3. Pairwise card-to-card elastic collisions
-    const minSep = this.tuning.physics.collisionRadiusPx * 2;
+    // 4. Mass-weighted momentum-conserving collisions between varied-shape bodies
     const cardRest = this.tuning.physics.cardRestitution;
 
     for (let i = 0; i < this.bodies.length; i += 1) {
       for (let j = i + 1; j < this.bodies.length; j += 1) {
         const a = this.bodies[i];
         const b = this.bodies[j];
+        const minSep = a.radius + b.radius;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.hypot(dx, dy);
@@ -446,30 +601,31 @@ export class PoolWorld {
         if (dist > 0.001 && dist < minSep) {
           const nx = dx / dist;
           const ny = dy / dist;
-          const overlap = (minSep - dist) * 0.5;
+          const totalInvMass = a.invMass + b.invMass;
+          const overlap = minSep - dist;
 
-          a.x -= nx * overlap;
-          a.y -= ny * overlap;
-          b.x += nx * overlap;
-          b.y += ny * overlap;
+          a.x -= nx * overlap * (a.invMass / totalInvMass);
+          a.y -= ny * overlap * (a.invMass / totalInvMass);
+          b.x += nx * overlap * (b.invMass / totalInvMass);
+          b.y += ny * overlap * (b.invMass / totalInvMass);
 
           const rvx = b.vx - a.vx;
           const rvy = b.vy - a.vy;
           const velAlongNormal = rvx * nx + rvy * ny;
 
           if (velAlongNormal < 0) {
-            const impulse = (-(1 + cardRest) * velAlongNormal) * 0.5;
-            a.vx -= impulse * nx;
-            a.vy -= impulse * ny;
-            b.vx += impulse * nx;
-            b.vy += impulse * ny;
+            const jImpulse = (-(1 + cardRest) * velAlongNormal) / totalInvMass;
+            a.vx -= jImpulse * a.invMass * nx;
+            a.vy -= jImpulse * a.invMass * ny;
+            b.vx += jImpulse * b.invMass * nx;
+            b.vy += jImpulse * b.invMass * ny;
 
-            if (Math.abs(velAlongNormal) > 110 && ripples.length < 16) {
+            if (Math.abs(velAlongNormal) > 105 && ripples.length < 18) {
               ripples.push({
                 normX: ((a.x + b.x) * 0.5) / this.width,
                 normY: ((a.y + b.y) * 0.5) / this.height,
                 radius: 0.028,
-                strength: Math.min(0.32, Math.abs(velAlongNormal) / 900),
+                strength: Math.min(0.34, Math.abs(velAlongNormal) / 850),
               });
             }
           }
@@ -480,9 +636,6 @@ export class PoolWorld {
     return { explosion, ripples };
   }
 
-  /**
-   * Average distance of all floating items from the center Focus Orb (used by tests & HUD telemetry).
-   */
   getAverageRadiusFromCenter() {
     if (this.bodies.length === 0) return 0;
     const sum = this.bodies.reduce(

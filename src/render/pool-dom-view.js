@@ -1,33 +1,25 @@
 /**
  * Render Layer — `PoolDomView`
- * GPU-accelerated (`transform3d`) renderer for:
- * 1. The central 3D refractive Focus Orb (visualizing sink depth, funnel rings, and upward rebound pop)
- * 2. Floating Mail Image Cards (rendering any external Gmail `<img src>` or Blob URL cleanly
- *    without WebGL CORS tainting, rocking in 3D on passing water waves)
+ * Renders polymorphic floating Gmail objects (organic blobs, circular bubbles,
+ * faceted crystal shards, capsules, pebbles) with silhouette drop-shadows,
+ * and keeps the transparent pointer hit-target synced with the ray-traced WebGL2 sphere.
  */
 
-import { POOL_TUNING } from '../config/tuning.js';
-
 export class PoolDomView {
-  constructor({ stageEl, cardsLayerEl, orbEl, orbRingEl, tuning = POOL_TUNING }) {
-    this.stageEl = stageEl;
+  constructor({ cardsLayerEl, orbHitEl, depthBadgeEl }) {
     this.cardsLayerEl = cardsLayerEl;
-    this.orbEl = orbEl;
-    this.orbRingEl = orbRingEl;
-    this.tuning = tuning;
+    this.orbHitEl = orbHitEl;
+    this.depthBadgeEl = depthBadgeEl;
     this.cardNodes = new Map();
   }
 
-  /**
-   * Synchronize DOM elements with current `PoolWorld` bodies (creates new cards, removes retired ones).
-   */
   syncBodies(bodies = []) {
     const activeIds = new Set();
 
     for (const body of bodies) {
       activeIds.add(body.id);
       if (!this.cardNodes.has(body.id)) {
-        const el = this.createCardElement(body.item);
+        const el = this.createPolymorphicCardElement(body);
         this.cardsLayerEl.appendChild(el);
         this.cardNodes.set(body.id, el);
       }
@@ -41,14 +33,24 @@ export class PoolDomView {
     }
   }
 
-  createCardElement(item) {
+  createPolymorphicCardElement(body) {
+    const { item } = body;
+    const shape = item.shape;
+
     const card = document.createElement('article');
-    card.className = 'mail-float-card';
+    card.className = `mail-float-card shape-${shape.shapeType}`;
     card.dataset.itemId = item.id;
+    card.dataset.shapeType = shape.shapeType;
+    card.style.width = `${shape.widthPx}px`;
+    card.style.height = `${shape.heightPx}px`;
     card.style.setProperty('--card-accent', item.accentColor || '#38bdf8');
 
-    const imgWrap = document.createElement('div');
-    imgWrap.className = 'mail-card-media';
+    const media = document.createElement('div');
+    media.className = 'mail-card-media';
+    media.style.borderRadius = shape.borderRadiusCss;
+    if (shape.clipPathCss && shape.clipPathCss !== 'none') {
+      media.style.clipPath = shape.clipPathCss;
+    }
 
     const img = document.createElement('img');
     img.className = 'mail-card-img';
@@ -57,10 +59,9 @@ export class PoolDomView {
     img.loading = 'eager';
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
-    // Graceful fallback if an external newsletter image URL expires or 404s
     img.addEventListener('error', () => {
       img.style.display = 'none';
-      imgWrap.classList.add('is-fallback-gradient');
+      media.classList.add('is-fallback-gradient');
     });
 
     const sheen = document.createElement('div');
@@ -70,7 +71,7 @@ export class PoolDomView {
     pill.className = 'mail-card-sender';
     pill.textContent = item.sender;
 
-    imgWrap.append(img, sheen, pill);
+    media.append(img, sheen, pill);
 
     const caption = document.createElement('div');
     caption.className = 'mail-card-caption';
@@ -86,56 +87,55 @@ export class PoolDomView {
       caption.appendChild(timeEl);
     }
 
-    card.append(imgWrap, caption);
+    card.append(media, caption);
     return card;
   }
 
-  /**
-   * Render 60fps transforms from `PoolWorld` snapshot.
-   */
   render(world) {
     const { orb, bodies, timeSec } = world;
 
-    // 1. Camera focus zoom when center orb sinks deeper
-    if (this.stageEl) {
-      this.stageEl.style.transform = `scale(${orb.focusZoom.toFixed(4)})`;
+    // 1. Sync transparent pointer hit-area size with ray-traced sphere (clamped to minHitRadiusPx)
+    if (this.orbHitEl) {
+      const diameter = Math.round(orb.hitRadiusPx * 2);
+      this.orbHitEl.style.width = `${diameter}px`;
+      this.orbHitEl.style.height = `${diameter}px`;
+      this.orbHitEl.classList.toggle('is-sinking', orb.rawDepth > 0.08);
     }
 
-    // 2. Central Focus Orb depth compression vs upward rebound pop
-    if (this.orbEl) {
-      const sinkScale = 1 - orb.depth * 0.28 + orb.reboundHeight * 0.34;
-      const brightness = 1 - orb.depth * 0.18 + orb.reboundHeight * 0.45;
-      this.orbEl.style.transform = `translate(-50%, -50%) scale(${sinkScale.toFixed(4)})`;
-      this.orbEl.style.filter = `brightness(${brightness.toFixed(3)})`;
-      this.orbEl.classList.toggle('is-sinking', orb.depth > 0.05);
-      this.orbEl.style.setProperty('--orb-depth', orb.depth.toFixed(3));
+    // 2. Live unbounded water-pit depth readout badge
+    if (this.depthBadgeEl) {
+      if (orb.rawDepth > 0.12) {
+        this.depthBadgeEl.hidden = false;
+        this.depthBadgeEl.textContent = `下壓水深 ${(orb.rawDepth * 1.8).toFixed(1)}m`;
+      } else {
+        this.depthBadgeEl.hidden = true;
+      }
     }
 
-    if (this.orbRingEl) {
-      const ringScale = 1 + orb.depth * 1.55 + orb.reboundHeight * 1.1;
-      const ringAlpha = Math.min(0.92, orb.depth * 0.85 + orb.reboundHeight * 0.5);
-      this.orbRingEl.style.transform = `translate(-50%, -50%) scale(${ringScale.toFixed(3)})`;
-      this.orbRingEl.style.opacity = ringAlpha.toFixed(3);
-    }
-
-    // 3. Floating Mail Image Cards with 3D wave bobbing tilt
-    const halfW = this.tuning.physics.cardWidthPx * 0.5;
-    const halfH = this.tuning.physics.cardHeightPx * 0.5;
+    // 3. Polymorphic floating items with 3D wave bobbing + perspective funnel descent
+    const energyLog = Math.log2(1 + orb.rawDepth * 1.8);
 
     for (const b of bodies) {
       const el = this.cardNodes.get(b.id);
       if (!el) continue;
 
-      const bobX = Math.sin(timeSec * 1.9 + b.phase) * 7;
-      const bobY = Math.cos(timeSec * 1.6 + b.phase * 1.2) * 7;
-      // Tilt slightly into water funnel when pulled inward
-      const sunkenScale = b.scale * (1 - orb.depth * 0.1);
+      const bobX = Math.sin(timeSec * 1.95 + b.phase) * 8;
+      const bobY = Math.cos(timeSec * 1.65 + b.phase * 1.2) * 8;
 
-      const tx = (b.x - halfW).toFixed(1);
-      const ty = (b.y - halfH).toFixed(1);
+      // Items pulled close into the deep water crater shrink perspectively down the funnel slope
+      let funnelScale = 1;
+      if (orb.rawDepth > 0.06) {
+        const dist = Math.hypot(b.x - orb.x, b.y - orb.y);
+        const proximity = Math.max(0, 1 - dist / 340);
+        funnelScale = Math.max(0.54, 1 - proximity * Math.min(0.44, energyLog * 0.14));
+      }
+
+      const finalScale = b.scale * funnelScale;
+      const tx = (b.x - b.width * 0.5).toFixed(1);
+      const ty = (b.y - b.height * 0.5).toFixed(1);
       const rz = b.angleDeg.toFixed(2);
 
-      el.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${sunkenScale.toFixed(3)}) rotateX(${bobX.toFixed(1)}deg) rotateY(${bobY.toFixed(1)}deg) rotateZ(${rz}deg)`;
+      el.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${finalScale.toFixed(3)}) rotateX(${bobX.toFixed(1)}deg) rotateY(${bobY.toFixed(1)}deg) rotateZ(${rz}deg)`;
     }
   }
 }

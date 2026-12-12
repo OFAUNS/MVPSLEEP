@@ -1,7 +1,7 @@
 /**
  * Thin Composition Root (`src/app.js`)
- * Wires together the 4 decoupled layers without embedding business, parser, or shader math:
- *   Layer 1 (Adapters) -> Layer 2 (Domain Deck) -> Layer 3 (PoolWorld Physics) -> Layer 4 (WebGL2 Water + DOM View + Audio)
+ * Wires together the 4 decoupled layers:
+ *   Layer 1 (Adapters) -> Layer 2 (Domain Polymorphic Deck) -> Layer 3 (Unbounded + 3D Rolling PoolWorld) -> Layer 4 (WebGL2 Displaced Water & Ray-Traced Chrome Sphere + Polymorphic DOM View + Audio)
  */
 
 import { POOL_TUNING } from './config/tuning.js';
@@ -9,8 +9,9 @@ import { ItemDeck } from './domain/item-deck.js';
 import { loadMockMailPoolItems } from './adapters/mock-mail-adapter.js';
 import { convertImageFilesToPoolItems } from './adapters/image-drop-adapter.js';
 import {
-  fetchRecentGmailPoolItems,
-  requestGmailReadonlyToken,
+  resolveConfiguredClientId,
+  saveClientIdLocally,
+  signInAndPourGmail,
 } from './adapters/gmail-adapter.js';
 import { PoolWorld } from './physics/pool-world.js';
 import { WaterWebGLRenderer } from './render/water-webgl.js';
@@ -30,17 +31,28 @@ const waterRenderer = new WaterWebGLRenderer(
 );
 
 const domView = new PoolDomView({
-  stageEl: document.getElementById('pool-camera-stage'),
   cardsLayerEl: document.getElementById('pool-cards-layer'),
-  orbEl: document.getElementById('focus-orb'),
-  orbRingEl: document.getElementById('focus-orb-ring'),
-  tuning: POOL_TUNING,
+  orbHitEl: document.getElementById('focus-orb'),
+  depthBadgeEl: document.getElementById('orb-depth-badge'),
 });
 
 const sound = new WaterSoundEngine();
 
-// Track active dataset source so "Reset" resets the current dataset (Gmail or Preloaded Mock)
 let currentDatasetItems = loadMockMailPoolItems();
+let toastTimer = null;
+
+function showToast(message, durationMs = 3600) {
+  const banner = document.getElementById('toast-banner');
+  if (!banner) return;
+  banner.textContent = message;
+  banner.hidden = false;
+  if (toastTimer) clearTimeout(toastTimer);
+  if (durationMs > 0) {
+    toastTimer = setTimeout(() => {
+      banner.hidden = true;
+    }, durationMs);
+  }
+}
 
 function updateHudCounters() {
   const activeEl = document.getElementById('count-active');
@@ -54,59 +66,66 @@ function loadDatasetIntoPool(items) {
   const initialSurface = deck.loadBatch(items, POOL_TUNING.deck.initialActiveCount);
   world.seedInitialItems(initialSurface);
   domView.syncBodies(world.bodies);
-  waterRenderer.dropRipple(0.5, 0.5, 0.09, 0.55);
+  waterRenderer.dropRipple(0.5, 0.5, 0.1, 0.55, true);
   updateHudCounters();
 }
 
 function handleOrbExplosion(explosion) {
   if (!explosion?.exploded) return;
   const newlyPopped = deck.popNextForSplash(explosion.spawnCount);
-  world.eruptItemsFromCenter(newlyPopped, explosion.releaseDepth);
+  world.eruptItemsFromCenter(newlyPopped, explosion.energyLog);
   domView.syncBodies(world.bodies);
-  waterRenderer.triggerExplosionWave(explosion.releaseDepth);
+  waterRenderer.triggerExplosionWave(explosion.energyLog);
   sound.playReboundSplash(explosion.spawnCount);
   updateHudCounters();
-
   document.getElementById('interaction-whisper')?.classList.add('is-faded');
 }
 
-// 1. Seed initial pool immediately on page open (100% full-screen living water pool at second 0)
+// 1. Seed initial varied-shape objects immediately on open
 loadDatasetIntoPool(currentDatasetItems);
 
-// 2. Resize handling
+// 2. Viewport resize
 window.addEventListener('resize', () => {
   world.resize(window.innerWidth, window.innerHeight);
   waterRenderer.resize(window.innerWidth, window.innerHeight);
 });
 
-// 3. Central Focus Orb interaction (Click combo AND Press-and-Hold both supported!)
-const orbBtn = document.getElementById('focus-orb');
-if (orbBtn) {
-  orbBtn.addEventListener('pointerdown', (ev) => {
+// 3. Center 3D Metallic Sphere Interaction (Unbounded sink + off-center 3D rolling torque)
+const orbHitBtn = document.getElementById('focus-orb');
+if (orbHitBtn) {
+  orbHitBtn.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
-    orbBtn.setPointerCapture?.(ev.pointerId);
-    world.pointerDownOrb(performance.now());
-    waterRenderer.dropRipple(0.5, 0.5, 0.065, -0.35);
-    sound.playSinkPulse(world.orb.targetDepth);
+    orbHitBtn.setPointerCapture?.(ev.pointerId);
+
+    const rect = orbHitBtn.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const halfR = Math.max(20, rect.width * 0.5);
+    const normOffsetX = Math.max(-1, Math.min(1, (ev.clientX - cx) / halfR));
+    const normOffsetY = Math.max(-1, Math.min(1, (ev.clientY - cy) / halfR));
+
+    world.pointerDownOrb(performance.now(), normOffsetX, normOffsetY);
+    waterRenderer.injectDisplacedRimWave(world.orb.targetDepth);
+    sound.playSinkPulse(Math.min(1, world.orb.targetDepth * 0.25));
   });
 
-  const onOrbRelease = (ev) => {
-    ev.stopPropagation();
+  const onGlobalOrbRelease = () => {
+    if (!world.orb.isHeld) return;
     const immediateExplosion = world.pointerUpOrb(performance.now());
     if (immediateExplosion) {
       handleOrbExplosion(immediateExplosion);
     }
   };
 
-  orbBtn.addEventListener('pointerup', onOrbRelease);
-  orbBtn.addEventListener('pointercancel', onOrbRelease);
+  window.addEventListener('pointerup', onGlobalOrbRelease);
+  window.addEventListener('pointercancel', onGlobalOrbRelease);
+  window.addEventListener('blur', onGlobalOrbRelease);
 }
 
-// 4. Direct water surface stirring with pointer / touch
+// 4. Stirring water & brushing over the 3D sphere to roll it freely
 let lastPtr = null;
-const viewportEl = document.getElementById('pool-viewport');
-viewportEl?.addEventListener('pointermove', (ev) => {
+document.getElementById('pool-viewport')?.addEventListener('pointermove', (ev) => {
   const now = performance.now();
   const x = ev.clientX;
   const y = ev.clientY;
@@ -117,20 +136,21 @@ viewportEl?.addEventListener('pointermove', (ev) => {
     const vy = (y - lastPtr.y) / dt;
     const speed = Math.hypot(vx, vy);
 
-    if (speed > 35) {
+    if (speed > 32) {
       world.stirWaterAt(x, y, vx, vy);
       waterRenderer.dropRipple(
         x / window.innerWidth,
         y / window.innerHeight,
         0.026,
-        Math.min(0.28, speed / 2600)
+        Math.min(0.28, speed / 2600),
+        false
       );
     }
   }
   lastPtr = { x, y, time: now };
 });
 
-// 5. Drag & drop or pick local images directly onto the pool
+// 5. Local Image Drop / Picker (also gets assigned random organic/crystal shapes!)
 const imageInput = document.getElementById('local-image-input');
 document.getElementById('btn-add-local-images')?.addEventListener('click', () => {
   imageInput?.click();
@@ -142,7 +162,7 @@ function ingestLocalFiles(files, dropX = window.innerWidth * 0.5, dropY = window
   deck.appendDirectItems(newItems);
   world.dropItemsAt(newItems, dropX, dropY);
   domView.syncBodies(world.bodies);
-  waterRenderer.dropRipple(dropX / window.innerWidth, dropY / window.innerHeight, 0.07, 0.65);
+  waterRenderer.dropRipple(dropX / window.innerWidth, dropY / window.innerHeight, 0.07, 0.65, false);
   updateHudCounters();
 }
 
@@ -171,70 +191,75 @@ document.getElementById('btn-sound-toggle')?.addEventListener('click', async (ev
   btn.textContent = on ? '🔊 水聲開啟' : '🔇 水聲';
 });
 
-// 7. Google Gmail Readonly OAuth Drawer
-const drawerEl = document.getElementById('gmail-drawer');
+// 7. Intuitive One-Click Google Login & Auto-Pour Gmail
+const googleSignInBtn = document.getElementById('btn-google-signin');
+const googleBtnLabel = document.getElementById('google-btn-label');
+const oauthModal = document.getElementById('oauth-setup-modal');
 const clientIdInput = document.getElementById('input-google-client-id');
-const statusMsgEl = document.getElementById('gmail-status-msg');
-const connectBtn = document.getElementById('btn-connect-gmail');
 
-const savedClientId = localStorage.getItem(POOL_TUNING.oauth.storageKeyClientId) || '';
-if (clientIdInput && savedClientId) {
-  clientIdInput.value = savedClientId;
-}
-
-document.getElementById('btn-toggle-gmail-drawer')?.addEventListener('click', () => {
-  if (drawerEl) drawerEl.hidden = !drawerEl.hidden;
-});
-
-document.getElementById('btn-close-drawer')?.addEventListener('click', () => {
-  if (drawerEl) drawerEl.hidden = true;
-});
-
-connectBtn?.addEventListener('click', async () => {
-  const clientId = clientIdInput?.value.trim() || '';
-  if (!clientId) {
-    if (statusMsgEl) statusMsgEl.textContent = '請先貼上你在 Google Cloud 建立的 Web OAuth Client ID。';
+async function triggerOneClickGmailImport(explicitClientId) {
+  const cid = explicitClientId || resolveConfiguredClientId(POOL_TUNING);
+  if (!cid) {
+    // Only shown once if neither tuning.js nor localStorage has a Client ID yet
+    if (oauthModal) {
+      if (clientIdInput) clientIdInput.value = '';
+      oauthModal.hidden = false;
+      clientIdInput?.focus();
+    }
     return;
   }
 
-  localStorage.setItem(POOL_TUNING.oauth.storageKeyClientId, clientId);
-  connectBtn.disabled = true;
+  if (oauthModal) oauthModal.hidden = true;
+  if (googleSignInBtn) googleSignInBtn.disabled = true;
 
   try {
-    if (statusMsgEl) statusMsgEl.textContent = '正在開啟 Google 授權視窗……';
-    const token = await requestGmailReadonlyToken({
-      clientId,
-      scope: POOL_TUNING.oauth.gmailScope,
-    });
-
-    const gmailItems = await fetchRecentGmailPoolItems({
-      accessToken: token,
-      maxMessages: POOL_TUNING.oauth.maxMessagesToFetch,
-      onProgress: (msg) => {
-        if (statusMsgEl) statusMsgEl.textContent = msg;
-      },
+    showToast('正在開啟 Google 登入並自動讀取最近信件……', 0);
+    const gmailItems = await signInAndPourGmail({
+      clientId: cid,
+      tuning: POOL_TUNING,
+      onProgress: (msg) => showToast(msg, 0),
     });
 
     if (gmailItems.length === 0) {
-      if (statusMsgEl) statusMsgEl.textContent = '信箱中未找到可顯示的近期信件。';
+      showToast('已登入 Google，但信箱內沒有可顯示的近期信件。', 4200);
     } else {
       loadDatasetIntoPool(gmailItems);
-      const withImgCount = gmailItems.filter((i) => i.hasRealImage).length;
-      if (statusMsgEl) {
-        statusMsgEl.textContent = `成功倒入 ${gmailItems.length} 封最近 Gmail（含 ${withImgCount} 張信件圖片）！多餘信件已潛伏於水底等待你點球釋放。`;
-      }
-      setTimeout(() => {
-        if (drawerEl) drawerEl.hidden = true;
-      }, 1600);
+      if (googleBtnLabel) googleBtnLabel.textContent = '同步最新 Gmail';
+      showToast(`已自動倒入 ${gmailItems.length} 封 Gmail 異形物件！（連點中央金屬球放開可湧出更多）`, 4500);
     }
   } catch (err) {
-    if (statusMsgEl) statusMsgEl.textContent = err?.message || 'Google 登入失敗';
+    showToast(err?.message || 'Google 登入未完成', 5000);
   } finally {
-    connectBtn.disabled = false;
+    if (googleSignInBtn) googleSignInBtn.disabled = false;
   }
+}
+
+googleSignInBtn?.addEventListener('click', () => {
+  triggerOneClickGmailImport();
 });
 
-// 8. Main 60fps Simulation & Optical Water Render Loop
+document.getElementById('btn-oauth-gear')?.addEventListener('click', () => {
+  if (!oauthModal) return;
+  if (clientIdInput) {
+    clientIdInput.value = resolveConfiguredClientId(POOL_TUNING);
+  }
+  oauthModal.hidden = !oauthModal.hidden;
+});
+
+document.getElementById('btn-close-oauth-modal')?.addEventListener('click', () => {
+  if (oauthModal) oauthModal.hidden = true;
+});
+
+document.getElementById('btn-save-and-login')?.addEventListener('click', () => {
+  const val = saveClientIdLocally(clientIdInput?.value || '', POOL_TUNING);
+  if (!val) {
+    showToast('請貼上有效的 Google Web OAuth Client ID', 3200);
+    return;
+  }
+  triggerOneClickGmailImport(val);
+});
+
+// 8. Main 60fps Loop
 let prevFrameMs = performance.now();
 
 function frame(nowMs) {
@@ -248,11 +273,11 @@ function frame(nowMs) {
   }
 
   for (const r of ripples) {
-    waterRenderer.dropRipple(r.normX, r.normY, r.radius, r.strength);
+    waterRenderer.dropRipple(r.normX, r.normY, r.radius, r.strength, Boolean(r.isRing));
   }
 
-  waterRenderer.setOrbState(world.orb.depth);
-  sound.updateSinkPressure(world.orb.depth);
+  waterRenderer.syncOrbFromWorld(world.orb);
+  sound.updateSinkPressure(Math.min(1, world.orb.rawDepth * 0.25));
 
   waterRenderer.render(world.timeSec);
   domView.render(world);

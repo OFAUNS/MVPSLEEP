@@ -3,39 +3,52 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>活體水池 — Gmail 漂浮物件與聚焦水球互動</title>
+    <title>活體水池 — Gmail 異形漂浮物件與無極限透明金屬球</title>
     <link rel="stylesheet" href="./styles/main.css" />
   </head>
   <body>
-    <!-- 全螢幕光學水面與物理互動舞台 (100vw x 100vh) -->
     <div id="pool-viewport" class="pool-viewport">
-      <div id="pool-camera-stage" class="pool-camera-stage">
-        <canvas id="water-webgl-canvas" aria-label="擬真光學水池背景"></canvas>
+      <!-- WebGL2 光學水面 + 阿基米德排開水冠 + 3D 光線追蹤透明拉絲金屬滾動球 -->
+      <canvas id="water-webgl-canvas" aria-label="擬真光學水池與中央透明金屬滾動球"></canvas>
 
-        <!-- 漂浮彈跳的 Mail 圖片與資訊物件層 -->
-        <div id="pool-cards-layer" class="pool-cards-layer"></div>
+      <!-- 隨機各異形狀的漂浮 Mail 圖片與資訊物件層 -->
+      <div id="pool-cards-layer" class="pool-cards-layer"></div>
 
-        <!-- 中央聚焦水球漩渦光環與球體 -->
-        <div id="focus-orb-ring" class="focus-orb-ring" aria-hidden="true"></div>
-        <button
-          type="button"
-          id="focus-orb"
-          class="focus-orb"
-          aria-label="點擊或按住中央水球聚焦下壓，放開後反彈並冒出更多物件"
-        >
-          <span class="orb-specular" aria-hidden="true"></span>
-          <span class="orb-caustic-core" aria-hidden="true"></span>
-        </button>
-      </div>
+      <!-- 中央透明金屬球的精準互動命中層（視覺由底層 WebGL2 光線追蹤即時渲染） -->
+      <button
+        type="button"
+        id="focus-orb"
+        class="focus-orb-hit"
+        aria-label="連點或按住中央透明金屬球無極限下壓並驅動滾動，放開後反彈並冒出更多異形物件"
+      ></button>
 
-      <!-- 右上角極簡毛玻璃控制膠囊（平時不遮擋水面） -->
+      <!-- 右上角極簡直覺控制列 -->
       <header class="hud-bar">
+        <span id="orb-depth-badge" class="hud-depth-pill" hidden>下壓水深 0.0m</span>
+
         <div id="pool-counter-pill" class="hud-stat-pill" aria-live="polite">
-          池面 <strong id="count-active">0</strong> · 水底待冒出 <strong id="count-reserve">0</strong>
+          池面 <strong id="count-active">0</strong> · 水底 <strong id="count-reserve">0</strong>
         </div>
 
-        <button type="button" id="btn-toggle-gmail-drawer" class="hud-btn is-primary">
-          ✉️ Google 登入倒入 Mail
+        <!-- 一鍵直覺 Google 登入自動倒入按鈕 -->
+        <button type="button" id="btn-google-signin" class="hud-google-btn">
+          <svg class="google-g-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+            <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
+            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.3 7.4 24 12 24z"/>
+          </svg>
+          <span id="google-btn-label">使用 Google 登入</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-oauth-gear"
+          class="hud-icon-btn"
+          title="更換 Google Client ID"
+          aria-label="設定 Google Client ID"
+        >
+          ⚙
         </button>
 
         <button type="button" id="btn-add-local-images" class="hud-btn">
@@ -43,7 +56,7 @@
         </button>
         <input type="file" id="local-image-input" accept="image/*" multiple hidden />
 
-        <button type="button" id="btn-reset-pool" class="hud-btn" title="重置水面物件數量">
+        <button type="button" id="btn-reset-pool" class="hud-btn" title="重置池面">
           ↺ 重置
         </button>
 
@@ -52,42 +65,33 @@
         </button>
       </header>
 
-      <!-- 可收合的 Google Gmail OAuth 連線小抽屜 -->
-      <aside id="gmail-drawer" class="gmail-drawer" hidden aria-labelledby="drawer-title">
+      <!-- 即時輕量狀態提示條（倒入 Gmail 進度／錯誤提示） -->
+      <div id="toast-banner" class="toast-banner" hidden aria-live="polite"></div>
+
+      <!-- 僅在尚未設定 Client ID 時首次彈出一次的一步式綁定框（填完永久隱藏變純一鍵登入） -->
+      <aside id="oauth-setup-modal" class="oauth-modal" hidden aria-labelledby="oauth-modal-title">
         <div class="drawer-head">
-          <h2 id="drawer-title">登入 Google 倒入最近 Mail 圖片與資訊</h2>
-          <button type="button" id="btn-close-drawer" class="drawer-close" aria-label="關閉">✕</button>
+          <h2 id="oauth-modal-title">首次啟用一鍵 Google 登入（僅需貼一次）</h2>
+          <button type="button" id="btn-close-oauth-modal" class="drawer-close" aria-label="關閉">✕</button>
         </div>
-
         <p class="drawer-desc">
-          僅申請唯讀權限 <code>gmail.readonly</code>，直接於瀏覽器記憶體擷取最近信件內嵌圖片、商品海報與主旨化為水面漂浮物件（零後端儲存）。
+          貼入你在 Google Cloud 建立的 <code>Web OAuth Client ID</code>（或直接寫入 <code>src/config/tuning.js</code>）。儲存後即永久隱藏此框，點「使用 Google 登入」將直接彈出選帳號視窗並自動把 Gmail 化成隨機異形物件倒入水池。
         </p>
-
-        <label class="drawer-field" for="input-google-client-id">
-          <span>Google Web OAuth Client ID</span>
-          <input
-            type="text"
-            id="input-google-client-id"
-            placeholder="例如：123456789-abc...apps.googleusercontent.com"
-            autocomplete="off"
-            spellcheck="false"
-          />
-        </label>
-
-        <div class="drawer-actions">
-          <button type="button" id="btn-connect-gmail" class="drawer-connect-btn">
-            連接 Google 並倒入最近信件
-          </button>
-        </div>
-
-        <p id="gmail-status-msg" class="drawer-status" aria-live="polite">
-          提示：本機測試請以 <code>http://localhost:4173</code> 開啟，並將該網址加入 Google Cloud Authorized JavaScript origins。
-        </p>
+        <input
+          type="text"
+          id="input-google-client-id"
+          class="oauth-input"
+          placeholder="123456789-xxx.apps.googleusercontent.com"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="button" id="btn-save-and-login" class="drawer-connect-btn">
+          儲存並立即彈出 Google 登入
+        </button>
       </aside>
 
-      <!-- 底部極淡互動提示（體驗過一次反彈後自動淡化） -->
       <div id="interaction-whisper" class="interaction-whisper">
-        連點或按住中央水球越陷越深、物件向內聚集 · 一放開即猛烈上彈並從水底冒出更多信件圖片
+        滑過中央透明金屬球可推動 3D 滾動 · 連點或按住可無極限把水往下壓開 · 一放開即反彈炸出更多異形物件
       </div>
     </div>
 

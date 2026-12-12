@@ -1,13 +1,13 @@
 /**
- * Adapter Layer — Google Identity Services OAuth 2.0 + Gmail Readonly Adapter.
+ * Adapter Layer — One-Click Google Identity Services OAuth 2.0 + Gmail Readonly Adapter.
  *
  * Security & Privacy Invariants:
  * - Requests ONLY `https://www.googleapis.com/auth/gmail.readonly`.
- * - Never stores access tokens to disk/localStorage; token lives strictly in JS memory.
- * - Pure parser `parseGmailMessagesToPoolItems()` is 100% decoupled from network/DOM
- *   so unit tests can verify MIME traversal, image extraction, and tracking-pixel filtering.
+ * - Access token lives strictly in JS session memory (never persisted to storage).
+ * - Pure parser `parseGmailMessagesToPoolItems()` is 100% decoupled from network/DOM.
  */
 
+import { POOL_TUNING } from '../config/tuning.js';
 import { createPoolItem } from '../domain/pool-item.js';
 
 const TRACKING_OR_TINY_PATTERNS = [
@@ -23,6 +23,30 @@ const TRACKING_OR_TINY_PATTERNS = [
   /gstatic\.com\/images\/icons/i,
   /cleardot\.gif/i,
 ];
+
+let memoryAccessToken = null;
+let memoryTokenExpiryMs = 0;
+
+export function resolveConfiguredClientId(tuning = POOL_TUNING) {
+  const fromConfig = String(tuning?.oauth?.defaultClientId || '').trim();
+  if (fromConfig) return fromConfig;
+  if (typeof localStorage !== 'undefined') {
+    return String(localStorage.getItem(tuning?.oauth?.storageKeyClientId) || '').trim();
+  }
+  return '';
+}
+
+export function saveClientIdLocally(clientId, tuning = POOL_TUNING) {
+  const clean = String(clientId || '').trim();
+  if (clean && typeof localStorage !== 'undefined') {
+    localStorage.setItem(tuning.oauth.storageKeyClientId, clean);
+  }
+  return clean;
+}
+
+export function hasActiveGmailSession() {
+  return Boolean(memoryAccessToken && Date.now() < memoryTokenExpiryMs - 15_000);
+}
 
 function decodeBase64UrlToBytes(b64url = '') {
   const padded = b64url.replace(/-/g, '+').replace(/_/g, '/');
@@ -96,8 +120,7 @@ function walkMimeParts(part, collector) {
 }
 
 /**
- * Extract the best candidate hero image URL from an HTML email body,
- * skipping 1x1 tracking pixels, spacer gifs, and tiny 16px/24px footer icons.
+ * Extract the best hero image URL from an HTML email body, skipping 1x1 tracking pixels & tiny icons.
  */
 export function extractHeroImageFromHtml(html = '') {
   if (!html) return null;
@@ -128,9 +151,7 @@ export function extractHeroImageFromHtml(html = '') {
 }
 
 /**
- * Pure transformer: convert raw Gmail API `users.messages.get` objects into canonical `PoolItem[]`.
- * @param {Array<Object>} messages
- * @param {Map<string, string>} resolvedAttachmentUrls - key `${msgId}:${attachmentId}` -> Blob/Data URL
+ * Pure transformer: convert raw Gmail API `users.messages.get` objects into polymorphic `PoolItem[]`.
  */
 export function parseGmailMessagesToPoolItems(messages = [], resolvedAttachmentUrls = new Map()) {
   const poolItems = [];
@@ -147,7 +168,6 @@ export function parseGmailMessagesToPoolItems(messages = [], resolvedAttachmentU
 
     let imageUrl = null;
 
-    // 1. Prefer real inline/attached image larger than tiny icons
     for (const imgPart of collector.images) {
       if (imgPart.size > 0 && imgPart.size < 900) continue;
       if (imgPart.inlineData) {
@@ -169,7 +189,6 @@ export function parseGmailMessagesToPoolItems(messages = [], resolvedAttachmentU
       }
     }
 
-    // 2. Fallback to hero <img src="https://..."> inside HTML email body
     if (!imageUrl) {
       for (const html of collector.htmlBodies) {
         const found = extractHeroImageFromHtml(html);
@@ -213,7 +232,7 @@ function ensureGoogleIdentityScript() {
       script.onload = () => resolve();
       script.onerror = () => {
         gisScriptPromise = null;
-        reject(new Error('無法載入 Google Identity Services SDK，請確認網路連線'));
+        reject(new Error('無法載入 Google Identity Services SDK，請檢查網路連線'));
       };
       document.head.appendChild(script);
     });
@@ -221,10 +240,14 @@ function ensureGoogleIdentityScript() {
   return gisScriptPromise;
 }
 
-export async function requestGmailReadonlyToken({ clientId, scope }) {
+export async function requestGmailReadonlyToken({ clientId, scope, reuseSession = true }) {
+  if (reuseSession && hasActiveGmailSession()) {
+    return memoryAccessToken;
+  }
+
   const trimmedId = String(clientId || '').trim();
   if (!trimmedId) {
-    throw new Error('請先輸入 Google OAuth Client ID（結尾為 .apps.googleusercontent.com）');
+    throw new Error('MISSING_CLIENT_ID');
   }
 
   await ensureGoogleIdentityScript();
@@ -242,39 +265,56 @@ export async function requestGmailReadonlyToken({ clientId, scope }) {
           reject(new Error('未取得 Google Access Token'));
           return;
         }
+        memoryAccessToken = resp.access_token;
+        const expiresInSec = Number(resp.expires_in || 3500);
+        memoryTokenExpiryMs = Date.now() + expiresInSec * 1000;
         resolve(resp.access_token);
       },
       error_callback: (err) => {
-        reject(new Error(`Google 登入視窗關閉或失敗：${err?.message || err?.type || 'unknown'}`));
+        reject(new Error(`Google 登入視窗已取消或關閉 (${err?.type || 'closed'})`));
       },
     });
 
-    tokenClient.requestAccessToken({ prompt: 'consent' });
+    // Empty prompt lets returning authorized users sign in with 1 account click!
+    tokenClient.requestAccessToken({ prompt: '' });
   });
 }
 
-export async function fetchRecentGmailPoolItems({
-  accessToken,
-  maxMessages = 24,
+export async function signInAndPourGmail({
+  clientId,
+  tuning = POOL_TUNING,
   fetchImpl = fetch,
   onProgress,
 }) {
+  const activeClientId = String(clientId || resolveConfiguredClientId(tuning)).trim();
+  const accessToken = await requestGmailReadonlyToken({
+    clientId: activeClientId,
+    scope: tuning.oauth.gmailScope,
+  });
+
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
-  onProgress?.('正在讀取最近信件清單……');
+  const maxMessages = tuning.oauth.maxMessagesToFetch || 28;
+  onProgress?.('已連結 Google，正在自動讀取信箱……');
 
   const listRes = await fetchImpl(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${encodeURIComponent(maxMessages)}`,
     { headers: authHeaders }
   );
+
+  if (listRes.status === 401) {
+    memoryAccessToken = null;
+    memoryTokenExpiryMs = 0;
+    throw new Error('授權已過期，請再點一次重新登入');
+  }
   if (!listRes.ok) {
-    throw new Error(`Gmail API 讀取失敗 (HTTP ${listRes.status})，請確認已啟用 Gmail API 且帳號在 Test Users 中`);
+    throw new Error(`Gmail API 回應 HTTP ${listRes.status}，請確認 Google Cloud 已啟用 Gmail API`);
   }
 
   const listJson = await listRes.json();
   const stubs = Array.isArray(listJson?.messages) ? listJson.messages : [];
   if (stubs.length === 0) return [];
 
-  onProgress?.(`正在載入 ${stubs.length} 封信件圖片與摘要……`);
+  onProgress?.(`正在將 ${stubs.length} 封信件化為水面物件……`);
 
   const fullMessages = await Promise.all(
     stubs.map(async (stub) => {
@@ -289,7 +329,6 @@ export async function fetchRecentGmailPoolItems({
   const validMessages = fullMessages.filter(Boolean);
   const resolvedAttachments = new Map();
 
-  // Fetch first substantial image attachment per message (if message doesn't already have inline data)
   await Promise.all(
     validMessages.map(async (msg) => {
       const collector = { images: [], htmlBodies: [] };
@@ -312,7 +351,7 @@ export async function fetchRecentGmailPoolItems({
           resolvedAttachments.set(`${msg.id}:${candidate.attachmentId}`, blobUrl);
         }
       } catch {
-        // Non-fatal: falls back to HTML hero image or generated poster
+        // Non-fatal fallback
       }
     })
   );

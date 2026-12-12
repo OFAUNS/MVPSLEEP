@@ -1,11 +1,9 @@
 :root {
-  --glass-bg: rgba(8, 22, 38, 0.56);
-  --glass-border: rgba(148, 218, 255, 0.24);
+  --glass-bg: rgba(7, 21, 36, 0.58);
+  --glass-border: rgba(148, 218, 255, 0.25);
   --text-bright: #f0f9ff;
-  --text-soft: rgba(203, 232, 252, 0.78);
+  --text-soft: rgba(203, 232, 252, 0.8);
   --accent-aqua: #38bdf8;
-  --accent-amber: #fbbf24;
-  --orb-depth: 0;
 }
 
 *,
@@ -35,13 +33,6 @@ body {
   overflow: hidden;
 }
 
-.pool-camera-stage {
-  position: absolute;
-  inset: 0;
-  transform-origin: 50% 50%;
-  will-change: transform;
-}
-
 #water-webgl-canvas {
   position: absolute;
   inset: 0;
@@ -59,41 +50,35 @@ body {
   perspective: 900px;
 }
 
-/* ---------------- Floating Mail Image Cards ---------------- */
+/* ---------------- Polymorphic Varied-Shape Floating Mail Objects ---------------- */
 .mail-float-card {
   position: absolute;
   top: 0;
   left: 0;
-  width: 126px;
-  height: 94px;
-  border-radius: 15px;
   pointer-events: auto;
   cursor: grab;
   will-change: transform;
   transform-style: preserve-3d;
-  box-shadow:
-    0 16px 30px rgba(1, 10, 22, 0.62),
-    0 0 0 1px rgba(186, 230, 253, 0.32),
-    inset 0 1px 1px rgba(255, 255, 255, 0.45);
-  background: rgba(12, 32, 54, 0.72);
-  backdrop-filter: blur(4px);
-  transition: box-shadow 0.2s ease;
+  /* Silhouette drop-shadow follows organic blobs, circles, and crystal polygon shards! */
+  filter: drop-shadow(0 16px 20px rgba(0, 9, 22, 0.66))
+    drop-shadow(0 0 1px rgba(186, 230, 253, 0.55));
+  transition: filter 0.2s ease;
 }
 
 .mail-float-card:hover {
   z-index: 30;
-  box-shadow:
-    0 22px 42px rgba(0, 12, 28, 0.8),
-    0 0 0 1.5px var(--card-accent, #38bdf8),
-    0 0 22px rgba(56, 189, 248, 0.42);
+  filter: drop-shadow(0 22px 28px rgba(0, 10, 26, 0.82))
+    drop-shadow(0 0 12px rgba(56, 189, 248, 0.58));
 }
 
 .mail-card-media {
   position: relative;
   width: 100%;
   height: 100%;
-  border-radius: 15px;
   overflow: hidden;
+  background: rgba(12, 34, 58, 0.78);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.48),
+    inset 0 -3px 8px rgba(2, 12, 28, 0.62);
 }
 
 .mail-card-media.is-fallback-gradient {
@@ -108,50 +93,49 @@ body {
   pointer-events: none;
 }
 
-/* Wet liquid meniscus sheen over floating card */
 .mail-card-sheen {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.32) 0%,
-    rgba(255, 255, 255, 0.04) 38%,
-    rgba(2, 12, 27, 0.46) 100%
+  background: radial-gradient(
+    circle at 30% 22%,
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(255, 255, 255, 0.04) 42%,
+    rgba(2, 12, 27, 0.44) 100%
   );
   pointer-events: none;
 }
 
 .mail-card-sender {
   position: absolute;
-  left: 7px;
-  bottom: 6px;
-  max-width: calc(100% - 14px);
+  left: 50%;
+  bottom: 9px;
+  transform: translateX(-50%);
+  max-width: 82%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: #f8fafc;
-  background: rgba(6, 18, 34, 0.68);
-  border: 1px solid rgba(186, 230, 253, 0.28);
+  background: rgba(5, 16, 32, 0.72);
+  border: 1px solid rgba(186, 230, 253, 0.3);
   border-radius: 999px;
-  padding: 1px 7px;
-  backdrop-filter: blur(6px);
+  padding: 1px 8px;
+  backdrop-filter: blur(5px);
 }
 
-/* Clean hover tooltip showing full Mail subject & time without cluttering the pool */
 .mail-card-caption {
   position: absolute;
   left: 50%;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 9px);
   transform: translateX(-50%) translateY(4px);
-  width: 210px;
-  padding: 7px 10px;
-  border-radius: 11px;
-  background: rgba(5, 16, 30, 0.92);
-  border: 1px solid rgba(125, 211, 252, 0.36);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
+  width: 215px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: rgba(5, 16, 30, 0.94);
+  border: 1px solid rgba(125, 211, 252, 0.38);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.18s ease, transform 0.18s ease;
@@ -165,7 +149,7 @@ body {
 .mail-card-title {
   margin: 0;
   font-size: 11.5px;
-  line-height: 1.4;
+  line-height: 1.42;
   color: #f0f9ff;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -180,99 +164,30 @@ body {
   color: #7dd3fc;
 }
 
-/* ---------------- Central Refractive Focus Sphere ---------------- */
-.focus-orb-ring {
+/* ---------------- Transparent Hit Target over Ray-Traced WebGL2 Metallic Sphere ---------------- */
+.focus-orb-hit {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 126px;
-  height: 126px;
-  border-radius: 50%;
-  transform: translate(-50%, -50%) scale(1);
-  border: 1.5px solid rgba(125, 211, 252, 0.55);
-  box-shadow:
-    0 0 32px rgba(56, 189, 248, 0.38),
-    inset 0 0 24px rgba(56, 189, 248, 0.28);
-  opacity: 0;
-  pointer-events: none;
-  z-index: 5;
-  will-change: transform, opacity;
-}
-
-.focus-orb {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 108px;
-  height: 108px;
+  width: 128px;
+  height: 128px;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  border: 1.5px solid rgba(224, 242, 254, 0.62);
-  cursor: pointer;
-  z-index: 8;
+  background: transparent;
+  border: none;
   padding: 0;
+  margin: 0;
   outline: none;
+  cursor: pointer;
+  z-index: 12;
   touch-action: none;
-  background: radial-gradient(
-    circle at 34% 28%,
-    rgba(255, 255, 255, 0.85) 0%,
-    rgba(125, 211, 252, 0.45) 24%,
-    rgba(14, 116, 174, 0.36) 58%,
-    rgba(3, 22, 42, 0.72) 86%,
-    rgba(186, 230, 253, 0.52) 100%
-  );
-  box-shadow:
-    0 18px 38px rgba(0, 10, 24, 0.68),
-    0 0 36px rgba(56, 189, 248, 0.42),
-    inset -10px -14px 26px rgba(2, 16, 34, 0.65),
-    inset 6px 8px 18px rgba(255, 255, 255, 0.55);
-  backdrop-filter: blur(5px);
-  will-change: transform, filter;
-  transition: box-shadow 0.2s ease;
 }
 
-.focus-orb:hover {
-  box-shadow:
-    0 20px 44px rgba(0, 10, 24, 0.75),
-    0 0 48px rgba(56, 189, 248, 0.68),
-    inset -10px -14px 26px rgba(2, 16, 34, 0.65),
-    inset 6px 8px 20px rgba(255, 255, 255, 0.72);
+.focus-orb-hit:focus-visible {
+  box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.7);
 }
 
-.focus-orb.is-sinking {
-  border-color: rgba(253, 224, 71, 0.75);
-  box-shadow:
-    0 8px 22px rgba(0, 8, 20, 0.85),
-    0 0 calc(32px + var(--orb-depth) * 48px) rgba(251, 191, 36, 0.58),
-    inset 0 0 28px rgba(56, 189, 248, 0.65);
-}
-
-.orb-specular {
-  position: absolute;
-  top: 14%;
-  left: 20%;
-  width: 32%;
-  height: 18%;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0));
-  transform: rotate(-28deg);
-  pointer-events: none;
-}
-
-.orb-caustic-core {
-  position: absolute;
-  inset: 18%;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 62% 66%,
-    rgba(125, 211, 252, 0.52),
-    rgba(251, 191, 36, calc(var(--orb-depth) * 0.62)),
-    transparent 72%
-  );
-  pointer-events: none;
-}
-
-/* ---------------- Ultra-Minimal Glass HUD & OAuth Drawer ---------------- */
+/* ---------------- Top-Right Intuitive One-Click HUD ---------------- */
 .hud-bar {
   position: fixed;
   top: 16px;
@@ -286,7 +201,9 @@ body {
 }
 
 .hud-stat-pill,
-.hud-btn {
+.hud-depth-pill,
+.hud-btn,
+.hud-icon-btn {
   background: var(--glass-bg);
   color: var(--text-bright);
   border: 1px solid var(--glass-border);
@@ -295,6 +212,14 @@ body {
   font-size: 12.5px;
   backdrop-filter: blur(12px);
   box-shadow: 0 8px 22px rgba(0, 8, 20, 0.42);
+}
+
+.hud-depth-pill {
+  background: rgba(14, 116, 174, 0.55);
+  border-color: rgba(125, 211, 252, 0.65);
+  color: #e0f2fe;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-stat-pill {
@@ -306,39 +231,88 @@ body {
   color: #ffffff;
 }
 
+.hud-google-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 999px;
+  padding: 7px 15px;
+  font-size: 12.5px;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 10, 24, 0.45);
+  transition: transform 0.14s ease, background 0.18s ease;
+}
+
+.hud-google-btn:hover {
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+.hud-google-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.google-g-icon {
+  flex-shrink: 0;
+}
+
+.hud-icon-btn {
+  padding: 7px 10px;
+  cursor: pointer;
+  color: var(--text-soft);
+}
+
 .hud-btn {
   cursor: pointer;
   font-weight: 500;
   transition: background 0.18s ease, border-color 0.18s ease, transform 0.14s ease;
 }
 
-.hud-btn:hover {
+.hud-btn:hover,
+.hud-icon-btn:hover {
   background: rgba(14, 42, 70, 0.78);
   border-color: rgba(125, 211, 252, 0.58);
-  transform: translateY(-1px);
 }
 
-.hud-btn.is-primary {
-  background: rgba(14, 116, 174, 0.58);
-  border-color: rgba(125, 211, 252, 0.55);
+.toast-banner {
+  position: fixed;
+  top: 62px;
+  right: 18px;
+  z-index: 48;
+  max-width: 360px;
+  background: rgba(6, 22, 38, 0.88);
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  border-radius: 12px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  color: #e0f2fe;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52);
 }
 
-.gmail-drawer {
+.toast-banner[hidden],
+.oauth-modal[hidden],
+.hud-depth-pill[hidden] {
+  display: none !important;
+}
+
+.oauth-modal {
   position: fixed;
   top: 62px;
   right: 18px;
   width: min(370px, calc(100vw - 36px));
-  z-index: 50;
-  background: rgba(6, 19, 34, 0.88);
-  border: 1px solid rgba(125, 211, 252, 0.34);
+  z-index: 55;
+  background: rgba(6, 19, 34, 0.92);
+  border: 1px solid rgba(125, 211, 252, 0.38);
   border-radius: 18px;
   padding: 16px 18px;
   backdrop-filter: blur(18px);
-  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.65);
-}
-
-.gmail-drawer[hidden] {
-  display: none !important;
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.68);
 }
 
 .drawer-head {
@@ -350,7 +324,7 @@ body {
 
 .drawer-head h2 {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -360,7 +334,6 @@ body {
   border: none;
   font-size: 15px;
   cursor: pointer;
-  padding: 2px 6px;
 }
 
 .drawer-desc {
@@ -370,31 +343,20 @@ body {
   color: var(--text-soft);
 }
 
-.drawer-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12px;
-  color: #bae6fd;
-}
-
-.drawer-field input {
+.oauth-input {
   width: 100%;
-  background: rgba(2, 10, 20, 0.72);
+  background: rgba(2, 10, 20, 0.78);
   color: #f8fafc;
-  border: 1px solid rgba(125, 211, 252, 0.32);
+  border: 1px solid rgba(125, 211, 252, 0.34);
   border-radius: 10px;
   padding: 8px 10px;
   font-size: 12.5px;
   outline: none;
+  margin-bottom: 11px;
 }
 
-.drawer-field input:focus {
+.oauth-input:focus {
   border-color: var(--accent-aqua);
-}
-
-.drawer-actions {
-  margin-top: 12px;
 }
 
 .drawer-connect-btn {
@@ -407,18 +369,6 @@ body {
   padding: 9px 14px;
   font-size: 13px;
   cursor: pointer;
-}
-
-.drawer-connect-btn:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-
-.drawer-status {
-  margin: 10px 0 0;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--text-soft);
 }
 
 code {
@@ -451,5 +401,5 @@ code {
 }
 
 .interaction-whisper.is-faded {
-  opacity: 0.28;
+  opacity: 0.25;
 }
