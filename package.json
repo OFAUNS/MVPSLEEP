@@ -1,8 +1,8 @@
 {
-  "name": "living-mail-pool-mvp",
+  "name": "living-water-pool-mvp",
   "version": "1.0.0",
   "private": true,
-  "description": "全螢幕 WebGL2 光學水池 × 中央聚焦球物理聚散 × Gmail 漂浮圖片物件 MVP（四層解耦架構）",
+  "description": "全螢幕 WebGL2 活體水池 × 半透明液態果凍水滴 × 深淵穿梭漩渦 × 金屬球全場亂彈 MVP（純本機四層解耦架構）",
   "type": "module",
   "scripts": {
     "start": "node scripts/dev-server.mjs",
