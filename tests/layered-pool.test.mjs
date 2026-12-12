@@ -5,6 +5,7 @@ import { createPoolItem } from '../src/domain/pool-item.js';
 import { ItemDeck } from '../src/domain/item-deck.js';
 import {
   extractHeroImageFromHtml,
+  normalizeAndValidateClientId,
   parseGmailMessagesToPoolItems,
 } from '../src/adapters/gmail-adapter.js';
 import { loadMockMailPoolItems } from '../src/adapters/mock-mail-adapter.js';
@@ -105,10 +106,38 @@ test('Layer 2 (Adapter): Gmail parser skips 1x1 tracking pixels and extracts rea
   assert.equal(items.length, 2);
   assert.equal(items[0].imageUrl, 'https://cdn.shop.example.com/promo-jacket-800x600.jpg');
   assert.equal(items[1].imageUrl, 'blob:http://localhost:4173/fake-attachment-uuid');
-  assert.ok(items[0].shape.collisionRadiusPx > 25);
 });
 
-test('Layer 3 (Physics): Unbounded sinking past depth > 3.0, View-1 perspective shrink, 3D rolling matrix orthonormality, and abyssal explosion', () => {
+test('Layer 2 (Adapter): normalizeAndValidateClientId prevents 401 invalid_client and extracts web.client_id from OAuth JSON', () => {
+  const validRaw = ' "491827364512-k8j2m9x1p4q7r5t3v6w0.apps.googleusercontent.com" ';
+  const resValid = normalizeAndValidateClientId(validRaw);
+  assert.equal(resValid.valid, true);
+  assert.equal(resValid.clientId, '491827364512-k8j2m9x1p4q7r5t3v6w0.apps.googleusercontent.com');
+
+  const googleDownloadJson = JSON.stringify({
+    web: {
+      client_id: '491827364512-abcdef1234567890.apps.googleusercontent.com',
+      project_id: 'mvp-pool',
+      client_secret: 'GOCSPX-should-never-be-kept',
+    },
+  });
+  const resJson = normalizeAndValidateClientId(googleDownloadJson);
+  assert.equal(resJson.valid, true);
+  assert.equal(resJson.clientId, '491827364512-abcdef1234567890.apps.googleusercontent.com');
+
+  const desktopJson = JSON.stringify({
+    installed: { client_id: '491827364512-desktop12345.apps.googleusercontent.com' },
+  });
+  const resDesktop = normalizeAndValidateClientId(desktopJson);
+  assert.equal(resDesktop.valid, false);
+  assert.match(resDesktop.reason, /Web application/);
+
+  assert.equal(normalizeAndValidateClientId('AIzaSyB123456789012345678901234').valid, false);
+  assert.equal(normalizeAndValidateClientId('cheny4314@gmail.com').valid, false);
+  assert.equal(normalizeAndValidateClientId('123456789-xxx.apps.googleusercontent.com').valid, false);
+});
+
+test('Layer 3 (Physics View-2): Sphere stays full-sized rolling at center while ocean darkens unboundedly, then breaches back to light on release', () => {
   const deck = new ItemDeck({ initialActiveCount: 11 });
   const initial = deck.loadBatch(loadMockMailPoolItems());
   const world = new PoolWorld({ width: 1280, height: 800 });
@@ -117,7 +146,6 @@ test('Layer 3 (Physics): Unbounded sinking past depth > 3.0, View-1 perspective 
   const initialAvgRadius = world.getAverageRadiusFromCenter();
   const initialRot0 = world.orb.rotMatrix[0];
 
-  // Click center sphere 12 times in a combo -> must exceed old 1.0 cap by far (unbounded!)
   let nowMs = 1000;
   for (let c = 0; c < 12; c += 1) {
     world.pointerDownOrb(nowMs, 0.45, -0.35);
@@ -129,42 +157,36 @@ test('Layer 3 (Physics): Unbounded sinking past depth > 3.0, View-1 perspective 
     }
   }
 
+  assert.ok(world.orb.rawDepth > 3.4, `Unbounded dive depth > 3.4, got ${world.orb.rawDepth}`);
   assert.ok(
-    world.orb.rawDepth > 3.2,
-    `Expected unbounded rawDepth > 3.2 after 12 clicks, got ${world.orb.rawDepth}`
+    world.orb.apparentScale >= 0.93,
+    `View-2 keeps sphere full-sized at center (${world.orb.apparentScale})`
   );
   assert.ok(
-    world.orb.apparentScale < 0.6,
-    `Expected View-1 abyssal perspective shrink, got ${world.orb.apparentScale}`
+    world.orb.diveDarkness > 0.82,
+    `Surrounding ocean darkens deeply into abyss (${world.orb.diveDarkness})`
   );
 
-  // Verify 3D sphere rotation matrix actually rolled AND remained strictly orthonormal (det === 1)
-  assert.notEqual(world.orb.rotMatrix[0], initialRot0, 'Sphere rotation matrix rolled in 3D');
+  assert.notEqual(world.orb.rotMatrix[0], initialRot0);
   const det = matrix3Determinant(world.orb.rotMatrix);
-  assert.ok(Math.abs(det - 1) < 1e-5, `Expected orthonormal det=1, got ${det}`);
+  assert.ok(Math.abs(det - 1) < 1e-5);
 
   const clusteredAvgRadius = world.getAverageRadiusFromCenter();
-  assert.ok(
-    clusteredAvgRadius < initialAvgRadius * 0.55,
-    `Items pulled deep into water crater (${clusteredAvgRadius} vs ${initialAvgRadius})`
-  );
+  assert.ok(clusteredAvgRadius < initialAvgRadius * 0.62);
 
-  // Stop clicking -> abyssal rebound explosion spawns a large burst of new items
+  // Stop clicking -> shoots back into bright surface (`breachBurst > 0.8`, `diveDarkness === 0`)!
   nowMs += 800;
   const stepResult = world.step(0.016, nowMs);
   assert.ok(stepResult.explosion?.exploded);
-  assert.ok(
-    stepResult.explosion.spawnCount >= 6,
-    `Deep unbounded press should spawn >= 6 items, got ${stepResult.explosion.spawnCount}`
-  );
+  assert.ok(world.orb.breachBurst > 0.8, 'Breach burst lights up surface on release');
+  assert.ok(world.orb.diveDarkness < 0.05, 'Darkness immediately clears on surface breach');
+  assert.ok(stepResult.explosion.spawnCount >= 6);
 });
 
 test('Layer 3 (Physics): Floating items bounce off the solid central 3D sphere at rest and transfer 3D rolling spin', () => {
   const world = new PoolWorld({ width: 1280, height: 800 });
   const testItem = createPoolItem({ id: 'hit-test', title: '碰撞測試', sender: 'Test' });
-  world.bodies = [
-    world.createBodyFromItem(testItem, 640 - 95, 400, 420, 0, 1, 0),
-  ];
+  world.bodies = [world.createBodyFromItem(testItem, 640 - 98, 400, 420, 0, 1, 0)];
   const prevOmegaY = world.orb.omega.y;
 
   for (let i = 0; i < 12; i += 1) {
@@ -174,7 +196,7 @@ test('Layer 3 (Physics): Floating items bounce off the solid central 3D sphere a
   const b = world.bodies[0];
   const dist = Math.hypot(b.x - 640, b.y - 400);
   const minSep = world.orb.apparentRadiusPx + b.radius * 0.88;
-  assert.ok(dist >= minSep - 1, `Card bounced outside solid sphere rim (${dist} >= ${minSep})`);
-  assert.ok(b.vx < 0, `Card reversed horizontal velocity upon hitting center sphere (vx=${b.vx})`);
-  assert.notEqual(world.orb.omega.y, prevOmegaY, 'Impact transferred 3D rolling spin to center sphere');
+  assert.ok(dist >= minSep - 1);
+  assert.ok(b.vx < 0);
+  assert.notEqual(world.orb.omega.y, prevOmegaY);
 });

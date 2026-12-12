@@ -3,34 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>活體水池 — Gmail 異形漂浮物件與無極限透明金屬球</title>
+    <title>活體水池 — Gmail 異形漂浮物件與深海下潛透明金屬球</title>
     <link rel="stylesheet" href="./styles/main.css" />
   </head>
   <body>
     <div id="pool-viewport" class="pool-viewport">
-      <!-- WebGL2 光學水面 + 阿基米德排開水冠 + 3D 光線追蹤透明拉絲金屬滾動球 -->
+      <!-- WebGL2 光學水面 + 深海幽暗化 + 向心急縮水壓波 + 3D 光線追蹤透明拉絲金屬滾動球 -->
       <canvas id="water-webgl-canvas" aria-label="擬真光學水池與中央透明金屬滾動球"></canvas>
 
       <!-- 隨機各異形狀的漂浮 Mail 圖片與資訊物件層 -->
       <div id="pool-cards-layer" class="pool-cards-layer"></div>
 
-      <!-- 中央透明金屬球的精準互動命中層（視覺由底層 WebGL2 光線追蹤即時渲染） -->
+      <!-- 中央透明金屬球互動命中層 -->
       <button
         type="button"
         id="focus-orb"
         class="focus-orb-hit"
-        aria-label="連點或按住中央透明金屬球無極限下壓並驅動滾動，放開後反彈並冒出更多異形物件"
+        aria-label="連點或按住中央透明金屬球無極限深潛壓縮，放開瞬間衝回亮處炸開並冒出更多異形物件"
       ></button>
 
       <!-- 右上角極簡直覺控制列 -->
       <header class="hud-bar">
-        <span id="orb-depth-badge" class="hud-depth-pill" hidden>下壓水深 0.0m</span>
+        <span id="orb-depth-badge" class="hud-depth-pill" hidden>深潛水壓 0.0m</span>
 
         <div id="pool-counter-pill" class="hud-stat-pill" aria-live="polite">
           池面 <strong id="count-active">0</strong> · 水底 <strong id="count-reserve">0</strong>
         </div>
 
-        <!-- 一鍵直覺 Google 登入自動倒入按鈕 -->
         <button type="button" id="btn-google-signin" class="hud-google-btn">
           <svg class="google-g-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
             <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
@@ -45,7 +44,7 @@
           type="button"
           id="btn-oauth-gear"
           class="hud-icon-btn"
-          title="更換 Google Client ID"
+          title="設定或重設 Google Client ID"
           aria-label="設定 Google Client ID"
         >
           ⚙
@@ -65,33 +64,49 @@
         </button>
       </header>
 
-      <!-- 即時輕量狀態提示條（倒入 Gmail 進度／錯誤提示） -->
+      <!-- 即時輕量狀態提示條 -->
       <div id="toast-banner" class="toast-banner" hidden aria-live="polite"></div>
 
-      <!-- 僅在尚未設定 Client ID 時首次彈出一次的一步式綁定框（填完永久隱藏變純一鍵登入） -->
+      <!-- 防呆 Google OAuth Client ID 綁定框（支援直接匯入 Google Cloud 下載的 .json 憑證檔） -->
       <aside id="oauth-setup-modal" class="oauth-modal" hidden aria-labelledby="oauth-modal-title">
         <div class="drawer-head">
-          <h2 id="oauth-modal-title">首次啟用一鍵 Google 登入（僅需貼一次）</h2>
+          <h2 id="oauth-modal-title">設定 Google Web OAuth Client ID（避免 401 錯誤）</h2>
           <button type="button" id="btn-close-oauth-modal" class="drawer-close" aria-label="關閉">✕</button>
         </div>
-        <p class="drawer-desc">
-          貼入你在 Google Cloud 建立的 <code>Web OAuth Client ID</code>（或直接寫入 <code>src/config/tuning.js</code>）。儲存後即永久隱藏此框，點「使用 Google 登入」將直接彈出選帳號視窗並自動把 Gmail 化成隨機異形物件倒入水池。
-        </p>
+
+        <ul class="oauth-checklist">
+          <li>Google Cloud 啟用 <strong>Gmail API</strong>，並於 Test users 加入你的 Gmail。</li>
+          <li>建立 <strong>網頁應用程式 (Web application)</strong> 類型的 OAuth 用戶端 ID，JavaScript 來源加入 <code>http://localhost:4173</code>。</li>
+        </ul>
+
+        <button type="button" id="btn-pick-oauth-json" class="json-import-btn">
+          📂 最防呆：選取 Google 下載的 OAuth .json 檔自動提取 ID
+        </button>
+        <input type="file" id="oauth-json-file-input" accept=".json,application/json" hidden />
+
         <input
           type="text"
           id="input-google-client-id"
           class="oauth-input"
-          placeholder="123456789-xxx.apps.googleusercontent.com"
+          placeholder="或直接貼上：數字編號-亂碼.apps.googleusercontent.com"
           autocomplete="off"
           spellcheck="false"
         />
-        <button type="button" id="btn-save-and-login" class="drawer-connect-btn">
-          儲存並立即彈出 Google 登入
-        </button>
+
+        <p id="oauth-validation-msg" class="oauth-validation-msg" hidden aria-live="polite"></p>
+
+        <div class="oauth-modal-actions">
+          <button type="button" id="btn-save-and-login" class="drawer-connect-btn">
+            驗證儲存並立即登入
+          </button>
+          <button type="button" id="btn-clear-client-id" class="clear-id-btn" title="清除已儲存的 ID">
+            清除快取
+          </button>
+        </div>
       </aside>
 
       <div id="interaction-whisper" class="interaction-whisper">
-        滑過中央透明金屬球可推動 3D 滾動 · 連點或按住可無極限把水往下壓開 · 一放開即反彈炸出更多異形物件
+        連點或按住中央透明金屬球無極限深潛（水色幽暗化、水壓波向中心急縮）· 放開瞬間衝回亮處炸開並冒出更多異形物件
       </div>
     </div>
 

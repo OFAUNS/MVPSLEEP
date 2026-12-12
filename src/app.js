@@ -1,7 +1,7 @@
 /**
  * Thin Composition Root (`src/app.js`)
  * Wires together the 4 decoupled layers:
- *   Layer 1 (Adapters) -> Layer 2 (Domain Polymorphic Deck) -> Layer 3 (Unbounded + 3D Rolling PoolWorld) -> Layer 4 (WebGL2 Displaced Water & Ray-Traced Chrome Sphere + Polymorphic DOM View + Audio)
+ *   Layer 1 (Adapters) -> Layer 2 (Domain Polymorphic Deck) -> Layer 3 (View-2 Dive-Follow PoolWorld) -> Layer 4 (WebGL2 Abyssal Water & Ray-Traced Chrome Sphere + Polymorphic DOM View + Audio)
  */
 
 import { POOL_TUNING } from './config/tuning.js';
@@ -9,6 +9,8 @@ import { ItemDeck } from './domain/item-deck.js';
 import { loadMockMailPoolItems } from './adapters/mock-mail-adapter.js';
 import { convertImageFilesToPoolItems } from './adapters/image-drop-adapter.js';
 import {
+  clearSavedClientId,
+  normalizeAndValidateClientId,
   resolveConfiguredClientId,
   saveClientIdLocally,
   signInAndPourGmail,
@@ -41,7 +43,7 @@ const sound = new WaterSoundEngine();
 let currentDatasetItems = loadMockMailPoolItems();
 let toastTimer = null;
 
-function showToast(message, durationMs = 3600) {
+function showToast(message, durationMs = 3800) {
   const banner = document.getElementById('toast-banner');
   if (!banner) return;
   banner.textContent = message;
@@ -81,8 +83,13 @@ function handleOrbExplosion(explosion) {
   document.getElementById('interaction-whisper')?.classList.add('is-faded');
 }
 
-// 1. Seed initial varied-shape objects immediately on open
+// 1. Seed initial varied-shape objects & auto-clean any corrupted localStorage Client ID on boot!
 loadDatasetIntoPool(currentDatasetItems);
+const hadRawStored = Boolean(localStorage.getItem(POOL_TUNING.oauth.storageKeyClientId));
+const bootValidClientId = resolveConfiguredClientId(POOL_TUNING);
+if (hadRawStored && !bootValidClientId) {
+  showToast('已自動清除先前格式不符的舊 Client ID 快取，點「使用 Google 登入」可重新綁定。', 4800);
+}
 
 // 2. Viewport resize
 window.addEventListener('resize', () => {
@@ -90,7 +97,7 @@ window.addEventListener('resize', () => {
   waterRenderer.resize(window.innerWidth, window.innerHeight);
 });
 
-// 3. Center 3D Metallic Sphere Interaction (Unbounded sink + off-center 3D rolling torque)
+// 3. Center 3D Metallic Sphere Interaction (Unbounded dive + off-center 3D rolling torque)
 const orbHitBtn = document.getElementById('focus-orb');
 if (orbHitBtn) {
   orbHitBtn.addEventListener('pointerdown', (ev) => {
@@ -106,7 +113,7 @@ if (orbHitBtn) {
     const normOffsetY = Math.max(-1, Math.min(1, (ev.clientY - cy) / halfR));
 
     world.pointerDownOrb(performance.now(), normOffsetX, normOffsetY);
-    waterRenderer.injectDisplacedRimWave(world.orb.targetDepth);
+    waterRenderer.injectDisplacedRimWave();
     sound.playSinkPulse(Math.min(1, world.orb.targetDepth * 0.25));
   });
 
@@ -150,7 +157,7 @@ document.getElementById('pool-viewport')?.addEventListener('pointermove', (ev) =
   lastPtr = { x, y, time: now };
 });
 
-// 5. Local Image Drop / Picker (also gets assigned random organic/crystal shapes!)
+// 5. Local Image Drop / Picker
 const imageInput = document.getElementById('local-image-input');
 document.getElementById('btn-add-local-images')?.addEventListener('click', () => {
   imageInput?.click();
@@ -191,18 +198,33 @@ document.getElementById('btn-sound-toggle')?.addEventListener('click', async (ev
   btn.textContent = on ? '🔊 水聲開啟' : '🔇 水聲';
 });
 
-// 7. Intuitive One-Click Google Login & Auto-Pour Gmail
+// 7. Intuitive One-Click Google Login + Pre-Flight Validator & OAuth JSON Auto-Extractor
 const googleSignInBtn = document.getElementById('btn-google-signin');
 const googleBtnLabel = document.getElementById('google-btn-label');
 const oauthModal = document.getElementById('oauth-setup-modal');
 const clientIdInput = document.getElementById('input-google-client-id');
+const validationMsgEl = document.getElementById('oauth-validation-msg');
+const oauthJsonInput = document.getElementById('oauth-json-file-input');
+
+function renderValidationFeedback(checkResult) {
+  if (!validationMsgEl) return;
+  if (!checkResult) {
+    validationMsgEl.hidden = true;
+    return;
+  }
+  validationMsgEl.hidden = false;
+  validationMsgEl.classList.toggle('is-ok', checkResult.valid);
+  validationMsgEl.textContent = checkResult.valid
+    ? `✓ 格式正確：${checkResult.clientId}`
+    : `⚠ ${checkResult.reason}`;
+}
 
 async function triggerOneClickGmailImport(explicitClientId) {
   const cid = explicitClientId || resolveConfiguredClientId(POOL_TUNING);
   if (!cid) {
-    // Only shown once if neither tuning.js nor localStorage has a Client ID yet
     if (oauthModal) {
       if (clientIdInput) clientIdInput.value = '';
+      renderValidationFeedback(null);
       oauthModal.hidden = false;
       clientIdInput?.focus();
     }
@@ -225,10 +247,10 @@ async function triggerOneClickGmailImport(explicitClientId) {
     } else {
       loadDatasetIntoPool(gmailItems);
       if (googleBtnLabel) googleBtnLabel.textContent = '同步最新 Gmail';
-      showToast(`已自動倒入 ${gmailItems.length} 封 Gmail 異形物件！（連點中央金屬球放開可湧出更多）`, 4500);
+      showToast(`已自動倒入 ${gmailItems.length} 封 Gmail 異形物件！`, 4500);
     }
   } catch (err) {
-    showToast(err?.message || 'Google 登入未完成', 5000);
+    showToast(err?.message || 'Google 登入未完成', 5600);
   } finally {
     if (googleSignInBtn) googleSignInBtn.disabled = false;
   }
@@ -243,6 +265,7 @@ document.getElementById('btn-oauth-gear')?.addEventListener('click', () => {
   if (clientIdInput) {
     clientIdInput.value = resolveConfiguredClientId(POOL_TUNING);
   }
+  renderValidationFeedback(null);
   oauthModal.hidden = !oauthModal.hidden;
 });
 
@@ -250,13 +273,47 @@ document.getElementById('btn-close-oauth-modal')?.addEventListener('click', () =
   if (oauthModal) oauthModal.hidden = true;
 });
 
-document.getElementById('btn-save-and-login')?.addEventListener('click', () => {
-  const val = saveClientIdLocally(clientIdInput?.value || '', POOL_TUNING);
-  if (!val) {
-    showToast('請貼上有效的 Google Web OAuth Client ID', 3200);
+clientIdInput?.addEventListener('input', () => {
+  const raw = clientIdInput.value.trim();
+  if (!raw) {
+    renderValidationFeedback(null);
     return;
   }
-  triggerOneClickGmailImport(val);
+  renderValidationFeedback(normalizeAndValidateClientId(raw));
+});
+
+document.getElementById('btn-pick-oauth-json')?.addEventListener('click', () => {
+  oauthJsonInput?.click();
+});
+
+oauthJsonInput?.addEventListener('change', async () => {
+  const file = oauthJsonInput.files?.[0];
+  oauthJsonInput.value = '';
+  if (!file) return;
+
+  const text = await file.text();
+  const check = saveClientIdLocally(text, POOL_TUNING);
+  renderValidationFeedback(check);
+  if (check.valid && clientIdInput) {
+    clientIdInput.value = check.clientId;
+  }
+});
+
+document.getElementById('btn-save-and-login')?.addEventListener('click', () => {
+  const check = saveClientIdLocally(clientIdInput?.value || '', POOL_TUNING);
+  renderValidationFeedback(check);
+  if (!check.valid) return;
+  triggerOneClickGmailImport(check.clientId);
+});
+
+document.getElementById('btn-clear-client-id')?.addEventListener('click', () => {
+  clearSavedClientId(POOL_TUNING);
+  if (clientIdInput) clientIdInput.value = '';
+  if (googleBtnLabel) googleBtnLabel.textContent = '使用 Google 登入';
+  renderValidationFeedback({
+    valid: true,
+    clientId: '已清除本機儲存的 Client ID 快取，請貼上新的 Web Client ID 或選取 .json 檔。',
+  });
 });
 
 // 8. Main 60fps Loop
@@ -277,7 +334,7 @@ function frame(nowMs) {
   }
 
   waterRenderer.syncOrbFromWorld(world.orb);
-  sound.updateSinkPressure(Math.min(1, world.orb.rawDepth * 0.25));
+  sound.updateSinkPressure(world.orb.diveDarkness);
 
   waterRenderer.render(world.timeSec);
   domView.render(world);

@@ -19,7 +19,7 @@ body {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  background: #03101d;
+  background: #020812;
   color: var(--text-bright);
   font-family: 'Segoe UI', 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif;
   user-select: none;
@@ -48,6 +48,7 @@ body {
   z-index: 4;
   pointer-events: none;
   perspective: 900px;
+  transition: filter 0.12s linear;
 }
 
 /* ---------------- Polymorphic Varied-Shape Floating Mail Objects ---------------- */
@@ -59,7 +60,6 @@ body {
   cursor: grab;
   will-change: transform;
   transform-style: preserve-3d;
-  /* Silhouette drop-shadow follows organic blobs, circles, and crystal polygon shards! */
   filter: drop-shadow(0 16px 20px rgba(0, 9, 22, 0.66))
     drop-shadow(0 0 1px rgba(186, 230, 253, 0.55));
   transition: filter 0.2s ease;
@@ -169,8 +169,8 @@ body {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 128px;
-  height: 128px;
+  width: 132px;
+  height: 132px;
   border-radius: 50%;
   transform: translate(-50%, -50%);
   background: transparent;
@@ -215,9 +215,9 @@ body {
 }
 
 .hud-depth-pill {
-  background: rgba(14, 116, 174, 0.55);
-  border-color: rgba(125, 211, 252, 0.65);
-  color: #e0f2fe;
+  background: rgba(8, 47, 73, 0.78);
+  border-color: rgba(125, 211, 252, 0.68);
+  color: #bae6fd;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -235,10 +235,10 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.95);
   color: #0f172a;
   font-weight: 600;
-  border: 1px solid rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.85);
   border-radius: 999px;
   padding: 7px 15px;
   font-size: 12.5px;
@@ -284,20 +284,21 @@ body {
   top: 62px;
   right: 18px;
   z-index: 48;
-  max-width: 360px;
-  background: rgba(6, 22, 38, 0.88);
+  max-width: 390px;
+  background: rgba(6, 22, 38, 0.9);
   border: 1px solid rgba(125, 211, 252, 0.42);
   border-radius: 12px;
   padding: 9px 14px;
   font-size: 12.5px;
   color: #e0f2fe;
   backdrop-filter: blur(14px);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
 }
 
 .toast-banner[hidden],
 .oauth-modal[hidden],
-.hud-depth-pill[hidden] {
+.hud-depth-pill[hidden],
+.oauth-validation-msg[hidden] {
   display: none !important;
 }
 
@@ -305,14 +306,14 @@ body {
   position: fixed;
   top: 62px;
   right: 18px;
-  width: min(370px, calc(100vw - 36px));
+  width: min(395px, calc(100vw - 36px));
   z-index: 55;
-  background: rgba(6, 19, 34, 0.92);
+  background: rgba(5, 16, 30, 0.94);
   border: 1px solid rgba(125, 211, 252, 0.38);
   border-radius: 18px;
   padding: 16px 18px;
   backdrop-filter: blur(18px);
-  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.68);
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.72);
 }
 
 .drawer-head {
@@ -336,38 +337,93 @@ body {
   cursor: pointer;
 }
 
-.drawer-desc {
-  margin: 8px 0 12px;
-  font-size: 12px;
+.oauth-checklist {
+  margin: 10px 0 12px;
+  padding-left: 18px;
+  font-size: 11.8px;
   line-height: 1.55;
   color: var(--text-soft);
 }
 
+.oauth-checklist li + li {
+  margin-top: 4px;
+}
+
+.json-import-btn {
+  width: 100%;
+  background: rgba(14, 116, 174, 0.28);
+  color: #bae6fd;
+  border: 1px dashed rgba(125, 211, 252, 0.52);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 12.2px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-bottom: 10px;
+  transition: background 0.18s ease;
+}
+
+.json-import-btn:hover {
+  background: rgba(14, 116, 174, 0.44);
+}
+
 .oauth-input {
   width: 100%;
-  background: rgba(2, 10, 20, 0.78);
+  background: rgba(2, 10, 20, 0.82);
   color: #f8fafc;
   border: 1px solid rgba(125, 211, 252, 0.34);
   border-radius: 10px;
   padding: 8px 10px;
-  font-size: 12.5px;
+  font-size: 12.2px;
   outline: none;
-  margin-bottom: 11px;
+  margin-bottom: 8px;
 }
 
 .oauth-input:focus {
   border-color: var(--accent-aqua);
 }
 
+.oauth-validation-msg {
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: 11.8px;
+  line-height: 1.48;
+  background: rgba(244, 63, 94, 0.16);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  color: #fecdd3;
+}
+
+.oauth-validation-msg.is-ok {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #a7f3d0;
+}
+
+.oauth-modal-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .drawer-connect-btn {
-  width: 100%;
+  flex: 1;
   background: linear-gradient(135deg, #38bdf8, #0284c7);
   color: #041322;
   font-weight: 600;
   border: none;
   border-radius: 10px;
   padding: 9px 14px;
-  font-size: 13px;
+  font-size: 12.8px;
+  cursor: pointer;
+}
+
+.clear-id-btn {
+  background: rgba(30, 41, 59, 0.72);
+  color: var(--text-soft);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 

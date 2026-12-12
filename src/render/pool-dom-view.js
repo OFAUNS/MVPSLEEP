@@ -1,8 +1,7 @@
 /**
- * Render Layer — `PoolDomView`
- * Renders polymorphic floating Gmail objects (organic blobs, circular bubbles,
- * faceted crystal shards, capsules, pebbles) with silhouette drop-shadows,
- * and keeps the transparent pointer hit-target synced with the ray-traced WebGL2 sphere.
+ * Render Layer — `PoolDomView` (View 2: Dive-Follow Abyssal Lighting)
+ * Renders polymorphic floating Gmail objects and dims them coherently as the pool dives
+ * into abyssal darkness (`orb.diveDarkness`), flashing bright on surface breach (`orb.breachBurst`).
  */
 
 export class PoolDomView {
@@ -94,7 +93,6 @@ export class PoolDomView {
   render(world) {
     const { orb, bodies, timeSec } = world;
 
-    // 1. Sync transparent pointer hit-area size with ray-traced sphere (clamped to minHitRadiusPx)
     if (this.orbHitEl) {
       const diameter = Math.round(orb.hitRadiusPx * 2);
       this.orbHitEl.style.width = `${diameter}px`;
@@ -102,18 +100,26 @@ export class PoolDomView {
       this.orbHitEl.classList.toggle('is-sinking', orb.rawDepth > 0.08);
     }
 
-    // 2. Live unbounded water-pit depth readout badge
     if (this.depthBadgeEl) {
-      if (orb.rawDepth > 0.12) {
+      if (orb.rawDepth > 0.1) {
         this.depthBadgeEl.hidden = false;
-        this.depthBadgeEl.textContent = `下壓水深 ${(orb.rawDepth * 1.8).toFixed(1)}m`;
+        this.depthBadgeEl.textContent = `深潛水壓 ${(orb.rawDepth * 4.5).toFixed(1)}m`;
       } else {
         this.depthBadgeEl.hidden = true;
       }
     }
 
-    // 3. Polymorphic floating items with 3D wave bobbing + perspective funnel descent
-    const energyLog = Math.log2(1 + orb.rawDepth * 1.8);
+    // Coherently dim floating objects into deep-ocean lighting during dive, then flash bright on breach!
+    if (this.cardsLayerEl) {
+      const diveDark = orb.diveDarkness || 0;
+      const breach = orb.breachBurst || 0;
+      const layerBrightness = Math.max(0.42, Math.min(1.22, 1 - diveDark * 0.54 + breach * 0.2));
+      const layerSaturate = Math.max(0.68, 1 - diveDark * 0.25 + breach * 0.15);
+      this.cardsLayerEl.style.filter =
+        diveDark > 0.01 || breach > 0.01
+          ? `brightness(${layerBrightness.toFixed(3)}) saturate(${layerSaturate.toFixed(3)})`
+          : 'none';
+    }
 
     for (const b of bodies) {
       const el = this.cardNodes.get(b.id);
@@ -122,20 +128,11 @@ export class PoolDomView {
       const bobX = Math.sin(timeSec * 1.95 + b.phase) * 8;
       const bobY = Math.cos(timeSec * 1.65 + b.phase * 1.2) * 8;
 
-      // Items pulled close into the deep water crater shrink perspectively down the funnel slope
-      let funnelScale = 1;
-      if (orb.rawDepth > 0.06) {
-        const dist = Math.hypot(b.x - orb.x, b.y - orb.y);
-        const proximity = Math.max(0, 1 - dist / 340);
-        funnelScale = Math.max(0.54, 1 - proximity * Math.min(0.44, energyLog * 0.14));
-      }
-
-      const finalScale = b.scale * funnelScale;
       const tx = (b.x - b.width * 0.5).toFixed(1);
       const ty = (b.y - b.height * 0.5).toFixed(1);
       const rz = b.angleDeg.toFixed(2);
 
-      el.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${finalScale.toFixed(3)}) rotateX(${bobX.toFixed(1)}deg) rotateY(${bobY.toFixed(1)}deg) rotateZ(${rz}deg)`;
+      el.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${b.scale.toFixed(3)}) rotateX(${bobX.toFixed(1)}deg) rotateY(${bobY.toFixed(1)}deg) rotateZ(${rz}deg)`;
     }
   }
 }

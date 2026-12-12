@@ -1,10 +1,10 @@
 /**
  * Adapter Layer — One-Click Google Identity Services OAuth 2.0 + Gmail Readonly Adapter.
  *
- * Security & Privacy Invariants:
- * - Requests ONLY `https://www.googleapis.com/auth/gmail.readonly`.
- * - Access token lives strictly in JS session memory (never persisted to storage).
- * - Pure parser `parseGmailMessagesToPoolItems()` is 100% decoupled from network/DOM.
+ * Includes strict pre-flight validation (`normalizeAndValidateClientId`) to prevent
+ * `401: invalid_client (The OAuth client was not found)` caused by malformed strings,
+ * API keys, desktop credentials, or stale bad localStorage values, plus automatic
+ * extraction of public `web.client_id` from downloaded Google Cloud OAuth JSON files.
  */
 
 import { POOL_TUNING } from '../config/tuning.js';
@@ -24,24 +24,148 @@ const TRACKING_OR_TINY_PATTERNS = [
   /cleardot\.gif/i,
 ];
 
+const CLIENT_ID_REGEX = /^\d{6,}-[a-z0-9_-]{8,}\.apps\.googleusercontent\.com$/i;
+const PLACEHOLDER_REGEX = /^123456789-(xxx|abc)/i;
+
 let memoryAccessToken = null;
 let memoryTokenExpiryMs = 0;
 
+/**
+ * Validate and extract a genuine Google Web OAuth Client ID from user text or Google OAuth JSON.
+ * Never retains `client_secret`.
+ */
+export function normalizeAndValidateClientId(rawInput = '') {
+  let candidate = String(rawInput || '').trim();
+  if (!candidate) {
+    return {
+      valid: false,
+      clientId: '',
+      reason: '請貼入 Google Web OAuth Client ID，或選取從 Google Cloud 下載的 OAuth .json 檔。',
+    };
+  }
+
+  // 1. Check if user pasted or uploaded a Google Cloud `client_secret_*.json` JSON object
+  if (candidate.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed?.installed?.client_id && !parsed?.web?.client_id) {
+        return {
+          valid: false,
+          clientId: '',
+          reason:
+            '這份憑證是「電腦版 / 桌面應用程式 (installed)」類型，網頁無法使用。請在 Google Cloud 改建「網頁應用程式 (Web application)」類型，並在已授權的 JavaScript 來源加入 http://localhost:4173。',
+        };
+      }
+      const extracted = parsed?.web?.client_id || parsed?.client_id || '';
+      if (!extracted) {
+        return {
+          valid: false,
+          clientId: '',
+          reason: '此 JSON 檔案中找不到 web.client_id 欄位，請確認是否為 Google OAuth 用戶端憑證檔。',
+        };
+      }
+      candidate = String(extracted).trim();
+    } catch {
+      return {
+        valid: false,
+        clientId: '',
+        reason: 'JSON 格式無法解析，請直接貼上結尾為 .apps.googleusercontent.com 的用戶端 ID。',
+      };
+    }
+  }
+
+  // 2. Strip surrounding quotes or URL query fragments (`client_id=...&`)
+  candidate = candidate.replace(/^["'`]+|["'`,;]+$/g, '').trim();
+  const urlParamMatch = candidate.match(/[?&]client_id=([^&\s]+)/i);
+  if (urlParamMatch) {
+    candidate = decodeURIComponent(urlParamMatch[1]).trim();
+  }
+
+  // 3. Diagnose common mistakes that trigger Google 401 invalid_client
+  if (/^AIza[0-9A-Za-z_-]{20,}/.test(candidate)) {
+    return {
+      valid: false,
+      clientId: '',
+      reason:
+        '你貼的是「API 金鑰 (AIza 開頭)」，不是 OAuth Client ID！請到 Google Cloud「憑證 → 建立憑證 → OAuth 用戶端 ID（網頁應用程式）」複製 .apps.googleusercontent.com 結尾的編號。',
+    };
+  }
+
+  if (candidate.includes('@') && !candidate.endsWith('.apps.googleusercontent.com')) {
+    return {
+      valid: false,
+      clientId: '',
+      reason:
+        '這裡不能填 Gmail 信箱地址；請填入 Google Cloud Console 產生的「OAuth 2.0 用戶端 ID」（格式：數字-亂碼.apps.googleusercontent.com）。',
+    };
+  }
+
+  if (PLACEHOLDER_REGEX.test(candidate)) {
+    return {
+      valid: false,
+      clientId: '',
+      reason: '這是範例佔位文字，請替換成你在 Google Cloud Console 實際建立的 OAuth Client ID。',
+    };
+  }
+
+  if (!CLIENT_ID_REGEX.test(candidate)) {
+    return {
+      valid: false,
+      clientId: '',
+      reason:
+        '格式不符（這會導致 Google 報 401 invalid_client）。正確的 Web Client ID 必須是「數字專案編號-英數碼.apps.googleusercontent.com」。',
+    };
+  }
+
+  return {
+    valid: true,
+    clientId: candidate,
+    reason: '',
+  };
+}
+
+/**
+ * Read configured Client ID from `tuning.js` or `localStorage`, automatically purging
+ * any corrupted/invalid cached string so the user is never stuck in a 401 loop!
+ */
 export function resolveConfiguredClientId(tuning = POOL_TUNING) {
   const fromConfig = String(tuning?.oauth?.defaultClientId || '').trim();
-  if (fromConfig) return fromConfig;
+  if (fromConfig) {
+    const check = normalizeAndValidateClientId(fromConfig);
+    if (check.valid) return check.clientId;
+  }
+
   if (typeof localStorage !== 'undefined') {
-    return String(localStorage.getItem(tuning?.oauth?.storageKeyClientId) || '').trim();
+    const rawSaved = String(localStorage.getItem(tuning?.oauth?.storageKeyClientId) || '').trim();
+    if (rawSaved) {
+      const check = normalizeAndValidateClientId(rawSaved);
+      if (check.valid) {
+        return check.clientId;
+      }
+      // Auto-clean invalid cached ID from earlier versions!
+      localStorage.removeItem(tuning?.oauth?.storageKeyClientId);
+    }
   }
   return '';
 }
 
-export function saveClientIdLocally(clientId, tuning = POOL_TUNING) {
-  const clean = String(clientId || '').trim();
-  if (clean && typeof localStorage !== 'undefined') {
-    localStorage.setItem(tuning.oauth.storageKeyClientId, clean);
+export function saveClientIdLocally(rawInput, tuning = POOL_TUNING) {
+  const check = normalizeAndValidateClientId(rawInput);
+  if (!check.valid) {
+    return check;
   }
-  return clean;
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(tuning.oauth.storageKeyClientId, check.clientId);
+  }
+  return check;
+}
+
+export function clearSavedClientId(tuning = POOL_TUNING) {
+  memoryAccessToken = null;
+  memoryTokenExpiryMs = 0;
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(tuning.oauth.storageKeyClientId);
+  }
 }
 
 export function hasActiveGmailSession() {
@@ -119,9 +243,6 @@ function walkMimeParts(part, collector) {
   }
 }
 
-/**
- * Extract the best hero image URL from an HTML email body, skipping 1x1 tracking pixels & tiny icons.
- */
 export function extractHeroImageFromHtml(html = '') {
   if (!html) return null;
   const imgTagRegex = /<img\b[^>]*>/gi;
@@ -150,9 +271,6 @@ export function extractHeroImageFromHtml(html = '') {
   return null;
 }
 
-/**
- * Pure transformer: convert raw Gmail API `users.messages.get` objects into polymorphic `PoolItem[]`.
- */
 export function parseGmailMessagesToPoolItems(messages = [], resolvedAttachmentUrls = new Map()) {
   const poolItems = [];
 
@@ -245,16 +363,16 @@ export async function requestGmailReadonlyToken({ clientId, scope, reuseSession 
     return memoryAccessToken;
   }
 
-  const trimmedId = String(clientId || '').trim();
-  if (!trimmedId) {
-    throw new Error('MISSING_CLIENT_ID');
+  const check = normalizeAndValidateClientId(clientId);
+  if (!check.valid) {
+    throw new Error(check.reason);
   }
 
   await ensureGoogleIdentityScript();
 
   return new Promise((resolve, reject) => {
     const tokenClient = window.google.accounts.oauth2.initTokenClient({
-      client_id: trimmedId,
+      client_id: check.clientId,
       scope: scope || 'https://www.googleapis.com/auth/gmail.readonly',
       callback: (resp) => {
         if (resp?.error) {
@@ -271,11 +389,10 @@ export async function requestGmailReadonlyToken({ clientId, scope, reuseSession 
         resolve(resp.access_token);
       },
       error_callback: (err) => {
-        reject(new Error(`Google 登入視窗已取消或關閉 (${err?.type || 'closed'})`));
+        reject(new Error(`Google 登入視窗已取消或出現設定錯誤 (${err?.type || 'closed'})，若看到 401 invalid_client 請點右上角 ⚙ 重新確認 Client ID。`));
       },
     });
 
-    // Empty prompt lets returning authorized users sign in with 1 account click!
     tokenClient.requestAccessToken({ prompt: '' });
   });
 }
@@ -314,7 +431,7 @@ export async function signInAndPourGmail({
   const stubs = Array.isArray(listJson?.messages) ? listJson.messages : [];
   if (stubs.length === 0) return [];
 
-  onProgress?.(`正在將 ${stubs.length} 封信件化為水面物件……`);
+  onProgress?.(`正在將 ${stubs.length} 封信件化為異形水面物件……`);
 
   const fullMessages = await Promise.all(
     stubs.map(async (stub) => {

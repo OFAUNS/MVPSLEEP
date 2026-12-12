@@ -84,12 +84,14 @@ export class PoolWorld {
     this.orb = {
       x: this.width / 2,
       y: this.height / 2,
-      rawDepth: 0,           // UNBOUNDED current sink depth in [0, infinity)
-      targetDepth: 0,        // UNBOUNDED target sink depth driven by clicks / hold
-      apparentScale: 1,      // View 1 perspective scale: shrinks into abyss as rawDepth grows
+      rawDepth: 0,           // UNBOUNDED current dive depth in [0, infinity)
+      targetDepth: 0,        // UNBOUNDED target dive depth driven by clicks / hold
+      diveDarkness: 0,       // [0..1) surrounding ocean abyssal extinction factor
+      breachBurst: 0,        // Positive flash pulse when shooting back into bright surface
+      apparentScale: 1,      // View 2: sphere stays full-sized rolling at screen center
       apparentRadiusPx: tuning.orb.baseRadiusPx,
       hitRadiusPx: tuning.orb.baseRadiusPx,
-      reboundHeight: 0,      // Positive upward pop above water after release
+      reboundHeight: 0,
       reboundVel: 0,
       isHeld: false,
       holdStartedMs: 0,
@@ -97,7 +99,7 @@ export class PoolWorld {
       lastInteractMs: 0,
       // 3D Rolling state (column-major 3x3 rotation matrix + angular velocity rad/s)
       rotMatrix: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
-      omega: { x: 0.28, y: -0.22, z: 0.08 },
+      omega: { x: 0.34, y: -0.26, z: 0.09 },
     };
   }
 
@@ -292,8 +294,10 @@ export class PoolWorld {
     this.orb.comboActive = false;
     this.orb.targetDepth = 0;
     this.orb.rawDepth = 0;
-    this.orb.reboundVel = 7.2 + energyLog * 4.8;
-    this.orb.reboundHeight = Math.min(1.6, 0.32 + energyLog * 0.36);
+    this.orb.diveDarkness = 0;
+    this.orb.breachBurst = Math.min(1.5, 0.55 + energyLog * 0.36);
+    this.orb.reboundVel = 7.4 + energyLog * 4.6;
+    this.orb.reboundHeight = Math.min(0.65, 0.22 + energyLog * 0.14);
 
     // Energetic upward spin as the metallic sphere shoots up out of the water pit
     this.orb.omega.x += (Math.sin(this.timeSec * 3.7) || 0.6) * (4.5 + energyLog * 2.5);
@@ -375,14 +379,15 @@ export class PoolWorld {
     const ripples = [];
     let explosion = null;
 
-    // 1. Unbounded Focus Orb depth progression & combo release
-    const prevDepth = this.orb.rawDepth;
+    // 1. Unbounded Focus Orb dive progression & combo release
     if (this.orb.isHeld) {
       this.orb.targetDepth += this.tuning.orb.sinkHoldRatePerSec * clampedDt;
       this.orb.lastInteractMs = nowMs;
-      // Continuous vortex roll torque while pressing deep into water
-      this.orb.omega.z += 1.9 * clampedDt;
-      this.orb.omega.x += Math.sin(this.timeSec * 4.2) * 1.4 * clampedDt;
+      // Accelerating 3D rolling turbulence as sphere plunges deeper into high-pressure abyss!
+      const diveSpin = 1 + Math.log2(1 + this.orb.rawDepth);
+      this.orb.omega.z += 2.4 * diveSpin * clampedDt;
+      this.orb.omega.x += Math.sin(this.timeSec * 4.8) * 2.2 * diveSpin * clampedDt;
+      this.orb.omega.y += Math.cos(this.timeSec * 3.9) * 2.0 * diveSpin * clampedDt;
     } else if (
       this.orb.comboActive &&
       nowMs - this.orb.lastInteractMs >= this.tuning.orb.comboWindowMs
@@ -393,31 +398,25 @@ export class PoolWorld {
     const depthLerp = 1 - Math.exp(-13 * clampedDt);
     this.orb.rawDepth += (this.orb.targetDepth - this.orb.rawDepth) * depthLerp;
 
-    // View 1 Abyssal Perspective: sphere shrinks further down the expanding water pit!
-    this.orb.apparentScale =
-      1 / (1 + this.orb.rawDepth * this.tuning.orb.perspectiveShrinkRate);
+    // View 2 Dive-Follow Camera: sphere stays full-sized rolling at center while ocean darkens around it!
+    const energyLog = Math.log2(1 + this.orb.rawDepth * 1.85);
+    const darkenRate = this.tuning.orb.abyssDarkenRate ?? 0.54;
+    const targetDarkness =
+      this.orb.rawDepth > 0.01 ? 1 - Math.exp(-this.orb.rawDepth * darkenRate) : 0;
+    this.orb.diveDarkness +=
+      (targetDarkness - this.orb.diveDarkness) * (1 - Math.exp(-11 * clampedDt));
+
+    if (this.orb.breachBurst > 0.002) {
+      this.orb.breachBurst *= Math.exp(-3.6 * clampedDt);
+      if (this.orb.breachBurst < 0.004) this.orb.breachBurst = 0;
+    }
+
+    this.orb.apparentScale = 1 - Math.min(0.055, energyLog * 0.016);
     this.orb.apparentRadiusPx = this.tuning.orb.baseRadiusPx * this.orb.apparentScale;
     this.orb.hitRadiusPx = Math.max(
       this.tuning.orb.minHitRadiusPx,
       this.orb.apparentRadiusPx
     );
-
-    // Emit gentle outward displaced-water ring wave around the crater rim while sinking
-    const deltaSink = this.orb.rawDepth - prevDepth;
-    if (deltaSink > 0.025) {
-      const craterR = Math.min(
-        0.45,
-        this.tuning.orb.craterBaseRadiusUv +
-          this.tuning.orb.craterExpandRate * Math.log(1 + this.orb.rawDepth * 1.5)
-      );
-      ripples.push({
-        normX: 0.5,
-        normY: 0.5,
-        radius: craterR,
-        strength: Math.min(0.16, deltaSink * 0.45),
-        isRing: true,
-      });
-    }
 
     // Springy rebound oscillation above water surface
     if (this.orb.reboundHeight > 0.001 || Math.abs(this.orb.reboundVel) > 0.01) {
@@ -457,9 +456,8 @@ export class PoolWorld {
     const cx = this.orb.x;
     const cy = this.orb.y;
     const wallRest = this.tuning.physics.wallRestitution;
-    const energyLog = Math.log2(1 + this.orb.rawDepth * 1.8);
-    // Cluster ring tightens around the perspectively shrinking deep sphere!
-    const dynamicClusterR = this.orb.apparentRadiusPx + 24;
+    // Cluster tightly around the full-sized rolling metallic sphere
+    const dynamicClusterR = this.orb.apparentRadiusPx + 34;
 
     for (let i = 0; i < this.bodies.length; i += 1) {
       const b = this.bodies[i];
