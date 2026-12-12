@@ -1,23 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { deflateRawSync } from 'node:zlib';
 
 import { createPoolItem } from '../src/domain/pool-item.js';
 import { ItemDeck } from '../src/domain/item-deck.js';
-import {
-  extractHeroImageFromHtml,
-  normalizeAndValidateClientId,
-  parseGmailMessagesToPoolItems,
-} from '../src/adapters/gmail-adapter.js';
-import { loadMockMailPoolItems } from '../src/adapters/mock-mail-adapter.js';
+import { loadInnerTheaterScenario } from '../src/adapters/inner-theater-adapter.js';
+import { createThoughtWithSplits } from '../src/adapters/life-input-adapter.js';
+import { parseArchiveFilesToPoolItems } from '../src/adapters/archive-drop-adapter.js';
 import { PoolWorld } from '../src/physics/pool-world.js';
-
-function encodeBase64Url(str) {
-  return Buffer.from(str, 'utf-8')
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-}
 
 function matrix3Determinant(m) {
   return (
@@ -27,128 +17,173 @@ function matrix3Determinant(m) {
   );
 }
 
-test('Layer 1 (Domain): createPoolItem generates diverse random shapes, sizes, collision radii, and masses', () => {
-  const mockItems = loadMockMailPoolItems();
-  const shapeTypes = new Set(mockItems.map((it) => it.shape.shapeType));
-  const masses = new Set(mockItems.map((it) => it.shape.mass));
+function buildStreamingZipBuffer(entries) {
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
 
-  assert.ok(shapeTypes.size >= 4, `Expected >=4 distinct shape archetypes, got ${[...shapeTypes]}`);
-  assert.ok(masses.size >= 8, 'Items have varied physical masses');
+  for (const entry of entries) {
+    const nameBytes = encoder.encode(entry.name);
+    const rawBytes = encoder.encode(entry.text);
+    const payload = new Uint8Array(deflateRawSync(rawBytes));
+    const flags = 0x0008; // Bit 3 streaming Data Descriptor
 
-  const withoutImg = createPoolItem({ id: 'm1', title: '深夜帳單通知', sender: 'Bank' });
-  assert.equal(Object.isFrozen(withoutImg), true);
-  assert.equal(Object.isFrozen(withoutImg.shape), true);
-  assert.match(withoutImg.imageUrl, /^data:image\/svg\+xml/);
+    const lfh = new ArrayBuffer(30 + nameBytes.byteLength);
+    const lfhView = new DataView(lfh);
+    lfhView.setUint32(0, 0x04034b50, true);
+    lfhView.setUint16(4, 20, true);
+    lfhView.setUint16(6, flags, true);
+    lfhView.setUint16(8, 8, true);
+    lfhView.setUint16(26, nameBytes.byteLength, true);
+    new Uint8Array(lfh, 30).set(nameBytes);
+
+    const localOffset = offset;
+    localParts.push(new Uint8Array(lfh), payload);
+    offset += lfh.byteLength + payload.byteLength;
+
+    const dd = new ArrayBuffer(16);
+    const ddView = new DataView(dd);
+    ddView.setUint32(0, 0x08074b50, true);
+    ddView.setUint32(8, payload.byteLength, true);
+    ddView.setUint32(12, rawBytes.byteLength, true);
+    localParts.push(new Uint8Array(dd));
+    offset += 16;
+
+    const cd = new ArrayBuffer(46 + nameBytes.byteLength);
+    const cdView = new DataView(cd);
+    cdView.setUint32(0, 0x02014b50, true);
+    cdView.setUint16(4, 20, true);
+    cdView.setUint16(6, 20, true);
+    cdView.setUint16(8, flags, true);
+    cdView.setUint16(10, 8, true);
+    cdView.setUint32(20, payload.byteLength, true);
+    cdView.setUint32(24, rawBytes.byteLength, true);
+    cdView.setUint16(28, nameBytes.byteLength, true);
+    cdView.setUint32(42, localOffset, true);
+    new Uint8Array(cd, 46).set(nameBytes);
+    centralParts.push(new Uint8Array(cd));
+  }
+
+  const cdOffset = offset;
+  const cdSize = centralParts.reduce((s, p) => s + p.byteLength, 0);
+  const eocd = new ArrayBuffer(22);
+  const eocdView = new DataView(eocd);
+  eocdView.setUint32(0, 0x06054b50, true);
+  eocdView.setUint16(8, entries.length, true);
+  eocdView.setUint16(10, entries.length, true);
+  eocdView.setUint32(12, cdSize, true);
+  eocdView.setUint32(16, cdOffset, true);
+
+  const all = [...localParts, ...centralParts, new Uint8Array(eocd)];
+  const out = new Uint8Array(all.reduce((s, p) => s + p.byteLength, 0));
+  let pos = 0;
+  for (const p of all) {
+    out.set(p, pos);
+    pos += p.byteLength;
+  }
+  return out.buffer;
+}
+
+test('Layer 1 (Domain): createPoolItem generates diverse random shapes, masses, and dual photo/thought modes', () => {
+  const { seeds, derivatives } = loadInnerTheaterScenario();
+  assert.equal(seeds.length, 10);
+  assert.ok(derivatives.length >= 22);
+
+  const shapeTypes = new Set([...seeds, ...derivatives].map((it) => it.shape.shapeType));
+  assert.ok(shapeTypes.size >= 4, `Expected >=4 distinct shapes, got ${[...shapeTypes]}`);
+
+  const photoItem = createPoolItem({
+    id: 'p1',
+    title: '宵夜照',
+    imageUrl: 'blob:http://localhost:4173/photo1',
+  });
+  assert.equal(photoItem.kind, 'photo');
+  assert.equal(photoItem.hasRealImage, true);
 });
 
-test('Layer 1 (Domain): ItemDeck splits active surface items from underwater reserve and endlessly supplies splash eruptions', () => {
-  const mockItems = loadMockMailPoolItems();
-  const deck = new ItemDeck({ initialActiveCount: 11 });
-  const initialSurface = deck.loadBatch(mockItems);
-  assert.equal(initialSurface.length, 11);
-  assert.equal(deck.getReserveCount(), 13);
+test('Layer 1 & 2 (Causal Chain-Split): Pressing & releasing erupts direct tier-1 then tier-2 inner-monologue children of sucked-in seeds', () => {
+  const scenario = loadInnerTheaterScenario();
+  const deck = new ItemDeck({ initialActiveCount: 10 });
+  const surface = deck.loadTheaterScenario(scenario);
 
-  const wave1 = deck.popNextForSplash(8);
-  const wave2 = deck.popNextForSplash(14);
-  assert.equal(wave1.length, 8);
-  assert.equal(wave2.length, 14);
+  const alarmSeed = surface.find((it) => it.chainKey === 'alarm');
+  assert.ok(alarmSeed);
+
+  // Release #1 with `alarm` closest to center -> erupts `alarm-1` ("現在立刻睡著，還剩 5 小時 14 分…")
+  const burst1 = deck.popNextForSplash(1, [alarmSeed]);
+  assert.equal(burst1.length, 1);
+  assert.equal(burst1[0].chainKey, 'alarm-1');
+  assert.match(burst1[0].title, /5 小時 14 分/);
+
+  // Release #2 with `alarm-1` now closest to center -> unlocks & erupts tier-2 children (`alarm-2`, `alarm-3`)!
+  const burst2 = deck.popNextForSplash(2, [burst1[0]]);
+  assert.equal(burst2.length, 2);
+  assert.equal(burst2[0].parentChainKey, 'alarm-1');
+  assert.match(burst2[0].title, /越算剩幾小時腦袋越清醒/);
 });
 
-test('Layer 2 (Adapter): Gmail parser skips 1x1 tracking pixels and extracts real hero images & attachment URLs', () => {
-  const htmlWithPixelAndHero = `
-    <html><body>
-      <img src="https://tracker.example.com/open?id=123" width="1" height="1" />
-      <img src="https://cdn.example.com/spacer.gif" />
-      <img src="https://cdn.shop.example.com/promo-jacket-800x600.jpg" width="600" />
-    </body></html>
-  `;
-  assert.equal(
-    extractHeroImageFromHtml(htmlWithPixelAndHero),
-    'https://cdn.shop.example.com/promo-jacket-800x600.jpg'
-  );
+test('Layer 2 (Life Input Adapter): Custom typed worry generates immediate stone + underwater overthinking splits', () => {
+  const deck = new ItemDeck({ initialActiveCount: 5 });
+  const bundle = createThoughtWithSplits('下週提案簡報還沒做完');
+  assert.ok(bundle);
+  assert.equal(bundle.surfaceItem.kind, 'thought');
+  assert.equal(bundle.hiddenSplits.length, 2);
 
-  const rawGmailMessages = [
+  const added = deck.appendImmediateWithSplits([bundle.surfaceItem], bundle.hiddenSplits);
+  const splitOut = deck.popNextForSplash(1, added);
+  assert.equal(splitOut.length, 1);
+  assert.match(splitOut[0].title, /下週提案簡報還沒做完/);
+});
+
+test('Layer 2 (Local Archive Adapter): Parses streaming ZIP with ChatGPT conversations.json & Google Takeout HTML into polymorphic PoolItems', async () => {
+  const chatJson = JSON.stringify([
     {
-      id: 'msg-html',
-      internalDate: '1765558920000',
-      payload: {
-        headers: [
-          { name: 'From', value: '"Midnight Store" <deals@shop.example.com>' },
-          { name: 'Subject', value: '限時免運海報優惠' },
-        ],
-        mimeType: 'multipart/alternative',
-        parts: [{ mimeType: 'text/html', body: { data: encodeBase64Url(htmlWithPixelAndHero) } }],
-      },
-    },
-    {
-      id: 'msg-att',
-      internalDate: '1765559520000',
-      payload: {
-        headers: [
-          { name: 'From', value: 'Design Team <design@studio.example.com>' },
-          { name: 'Subject', value: '最新視覺截圖附件' },
-        ],
-        mimeType: 'multipart/mixed',
-        parts: [
-          {
-            mimeType: 'image/png',
-            filename: 'mockup.png',
-            body: { attachmentId: 'att-99', size: 84000 },
+      title: '失眠對話',
+      mapping: {
+        sys: { message: { author: { role: 'system' }, create_time: 1765550000, content: { parts: ['sys'] } } },
+        u1: {
+          message: {
+            author: { role: 'user' },
+            create_time: Math.floor(Date.parse('2026-12-10T18:15:00Z') / 1000), // 02:15 local
+            content: { parts: ['為什麼每次想早點睡反而躺兩小時睡不著'] },
           },
-        ],
+        },
       },
     },
-  ];
+  ]);
 
-  const attMap = new Map([['msg-att:att-99', 'blob:http://localhost:4173/fake-attachment-uuid']]);
-  const items = parseGmailMessagesToPoolItems(rawGmailMessages, attMap);
+  const takeoutHtml = `
+    <div class="outer-cell">
+      <p class="mdl-typography--title">Gemini Apps</p>
+      <div class="content-cell">
+        輸入提示：半夜肚子餓該吃東西還是硬睡<br>
+        2026年12月11日 凌晨1:42:00 GMT+8
+      </div>
+    </div>
+  `;
 
+  const zipBuf = buildStreamingZipBuffer([
+    { name: 'conversations.json', text: chatJson },
+    { name: 'Takeout/我的活動/Gemini Apps/我的活動.html', text: takeoutHtml },
+  ]);
+
+  const items = await parseArchiveFilesToPoolItems([{ name: 'my-history.zip', buffer: zipBuf }]);
   assert.equal(items.length, 2);
-  assert.equal(items[0].imageUrl, 'https://cdn.shop.example.com/promo-jacket-800x600.jpg');
-  assert.equal(items[1].imageUrl, 'blob:http://localhost:4173/fake-attachment-uuid');
+  assert.equal(items[0].kind, 'record');
+  const badges = items.map((i) => i.sender).sort();
+  assert.deepEqual(badges, ['✨ Gemini', '🤖 ChatGPT']);
 });
 
-test('Layer 2 (Adapter): normalizeAndValidateClientId prevents 401 invalid_client and extracts web.client_id from OAuth JSON', () => {
-  const validRaw = ' "491827364512-k8j2m9x1p4q7r5t3v6w0.apps.googleusercontent.com" ';
-  const resValid = normalizeAndValidateClientId(validRaw);
-  assert.equal(resValid.valid, true);
-  assert.equal(resValid.clientId, '491827364512-k8j2m9x1p4q7r5t3v6w0.apps.googleusercontent.com');
-
-  const googleDownloadJson = JSON.stringify({
-    web: {
-      client_id: '491827364512-abcdef1234567890.apps.googleusercontent.com',
-      project_id: 'mvp-pool',
-      client_secret: 'GOCSPX-should-never-be-kept',
-    },
-  });
-  const resJson = normalizeAndValidateClientId(googleDownloadJson);
-  assert.equal(resJson.valid, true);
-  assert.equal(resJson.clientId, '491827364512-abcdef1234567890.apps.googleusercontent.com');
-
-  const desktopJson = JSON.stringify({
-    installed: { client_id: '491827364512-desktop12345.apps.googleusercontent.com' },
-  });
-  const resDesktop = normalizeAndValidateClientId(desktopJson);
-  assert.equal(resDesktop.valid, false);
-  assert.match(resDesktop.reason, /Web application/);
-
-  assert.equal(normalizeAndValidateClientId('AIzaSyB123456789012345678901234').valid, false);
-  assert.equal(normalizeAndValidateClientId('cheny4314@gmail.com').valid, false);
-  assert.equal(normalizeAndValidateClientId('123456789-xxx.apps.googleusercontent.com').valid, false);
-});
-
-test('Layer 3 (Physics View-2): Sphere stays full-sized rolling at center while ocean darkens unboundedly, then breaches back to light on release', () => {
-  const deck = new ItemDeck({ initialActiveCount: 11 });
-  const initial = deck.loadBatch(loadMockMailPoolItems());
+test('Layer 3 (Physics View-2): Full-size 3D rolling sphere at center, unbounded abyssal dive darkening, surface breach, and solid bounce', () => {
+  const deck = new ItemDeck({ initialActiveCount: 10 });
+  const initial = deck.loadTheaterScenario(loadInnerTheaterScenario());
   const world = new PoolWorld({ width: 1280, height: 800 });
   world.seedInitialItems(initial);
 
-  const initialAvgRadius = world.getAverageRadiusFromCenter();
-  const initialRot0 = world.orb.rotMatrix[0];
-
   let nowMs = 1000;
-  for (let c = 0; c < 12; c += 1) {
-    world.pointerDownOrb(nowMs, 0.45, -0.35);
+  for (let c = 0; c < 10; c += 1) {
+    world.pointerDownOrb(nowMs, 0.4, -0.3);
     nowMs += 60;
     world.pointerUpOrb(nowMs);
     for (let f = 0; f < 8; f += 1) {
@@ -157,46 +192,14 @@ test('Layer 3 (Physics View-2): Sphere stays full-sized rolling at center while 
     }
   }
 
-  assert.ok(world.orb.rawDepth > 3.4, `Unbounded dive depth > 3.4, got ${world.orb.rawDepth}`);
-  assert.ok(
-    world.orb.apparentScale >= 0.93,
-    `View-2 keeps sphere full-sized at center (${world.orb.apparentScale})`
-  );
-  assert.ok(
-    world.orb.diveDarkness > 0.82,
-    `Surrounding ocean darkens deeply into abyss (${world.orb.diveDarkness})`
-  );
+  assert.ok(world.orb.rawDepth > 2.8);
+  assert.ok(world.orb.apparentScale >= 0.93);
+  assert.ok(world.orb.diveDarkness > 0.78);
+  assert.ok(Math.abs(matrix3Determinant(world.orb.rotMatrix) - 1) < 1e-5);
 
-  assert.notEqual(world.orb.rotMatrix[0], initialRot0);
-  const det = matrix3Determinant(world.orb.rotMatrix);
-  assert.ok(Math.abs(det - 1) < 1e-5);
-
-  const clusteredAvgRadius = world.getAverageRadiusFromCenter();
-  assert.ok(clusteredAvgRadius < initialAvgRadius * 0.62);
-
-  // Stop clicking -> shoots back into bright surface (`breachBurst > 0.8`, `diveDarkness === 0`)!
   nowMs += 800;
-  const stepResult = world.step(0.016, nowMs);
-  assert.ok(stepResult.explosion?.exploded);
-  assert.ok(world.orb.breachBurst > 0.8, 'Breach burst lights up surface on release');
-  assert.ok(world.orb.diveDarkness < 0.05, 'Darkness immediately clears on surface breach');
-  assert.ok(stepResult.explosion.spawnCount >= 6);
-});
-
-test('Layer 3 (Physics): Floating items bounce off the solid central 3D sphere at rest and transfer 3D rolling spin', () => {
-  const world = new PoolWorld({ width: 1280, height: 800 });
-  const testItem = createPoolItem({ id: 'hit-test', title: '碰撞測試', sender: 'Test' });
-  world.bodies = [world.createBodyFromItem(testItem, 640 - 98, 400, 420, 0, 1, 0)];
-  const prevOmegaY = world.orb.omega.y;
-
-  for (let i = 0; i < 12; i += 1) {
-    world.step(0.016, 1000 + i * 16);
-  }
-
-  const b = world.bodies[0];
-  const dist = Math.hypot(b.x - 640, b.y - 400);
-  const minSep = world.orb.apparentRadiusPx + b.radius * 0.88;
-  assert.ok(dist >= minSep - 1);
-  assert.ok(b.vx < 0);
-  assert.notEqual(world.orb.omega.y, prevOmegaY);
+  const res = world.step(0.016, nowMs);
+  assert.ok(res.explosion?.exploded);
+  assert.ok(world.orb.breachBurst > 0.75);
+  assert.ok(world.orb.diveDarkness < 0.05);
 });

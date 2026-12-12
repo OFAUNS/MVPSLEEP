@@ -1,7 +1,11 @@
 /**
- * Render Layer — `PoolDomView` (View 2: Dive-Follow Abyssal Lighting)
- * Renders polymorphic floating Gmail objects and dims them coherently as the pool dives
- * into abyssal darkness (`orb.diveDarkness`), flashing bright on surface breach (`orb.breachBurst`).
+ * Render Layer — `PoolDomView` (Dual-Mode Polymorphic Stones + View-2 Abyssal Lighting)
+ *
+ * Dual Presentation:
+ * - `kind === 'photo'`: Clean unobstructed full-bleed user photo/screenshot cut into random
+ *   organic water-drop, circle, or crystal polygon shapes (caption only on hover).
+ * - `kind === 'thought' | 'record'`: Translucent jewel-glass stone with readable face phrase
+ *   so chain-split inner-monologue lines can be read at a glance as they burst & bounce!
  */
 
 export class PoolDomView {
@@ -35,11 +39,13 @@ export class PoolDomView {
   createPolymorphicCardElement(body) {
     const { item } = body;
     const shape = item.shape;
+    const isPhoto = item.kind === 'photo';
 
     const card = document.createElement('article');
-    card.className = `mail-float-card shape-${shape.shapeType}`;
+    card.className = `mail-float-card shape-${shape.shapeType} kind-${item.kind}`;
     card.dataset.itemId = item.id;
     card.dataset.shapeType = shape.shapeType;
+    card.dataset.itemKind = item.kind;
     card.style.width = `${shape.widthPx}px`;
     card.style.height = `${shape.heightPx}px`;
     card.style.setProperty('--card-accent', item.accentColor || '#38bdf8');
@@ -57,7 +63,6 @@ export class PoolDomView {
     img.alt = item.title;
     img.loading = 'eager';
     img.decoding = 'async';
-    img.referrerPolicy = 'no-referrer';
     img.addEventListener('error', () => {
       img.style.display = 'none';
       media.classList.add('is-fallback-gradient');
@@ -65,12 +70,24 @@ export class PoolDomView {
 
     const sheen = document.createElement('div');
     sheen.className = 'mail-card-sheen';
+    media.append(img, sheen);
 
-    const pill = document.createElement('span');
-    pill.className = 'mail-card-sender';
-    pill.textContent = item.sender;
+    if (!isPhoto) {
+      // Thought / Record Stone: show category pill + readable short phrase safely padded inside polygon/blob!
+      const face = document.createElement('div');
+      face.className = 'thought-stone-face';
 
-    media.append(img, sheen, pill);
+      const tag = document.createElement('span');
+      tag.className = 'thought-stone-tag';
+      tag.textContent = item.sender;
+
+      const text = document.createElement('p');
+      text.className = 'thought-stone-text';
+      text.textContent = item.title;
+
+      face.append(tag, text);
+      media.appendChild(face);
+    }
 
     const caption = document.createElement('div');
     caption.className = 'mail-card-caption';
@@ -79,10 +96,10 @@ export class PoolDomView {
     titleEl.textContent = item.title;
     caption.appendChild(titleEl);
 
-    if (item.timeLabel) {
+    if (item.timeLabel || item.sender) {
       const timeEl = document.createElement('span');
       timeEl.className = 'mail-card-time';
-      timeEl.textContent = item.timeLabel;
+      timeEl.textContent = [item.sender, item.timeLabel].filter(Boolean).join(' · ');
       caption.appendChild(timeEl);
     }
 
@@ -109,12 +126,11 @@ export class PoolDomView {
       }
     }
 
-    // Coherently dim floating objects into deep-ocean lighting during dive, then flash bright on breach!
     if (this.cardsLayerEl) {
       const diveDark = orb.diveDarkness || 0;
       const breach = orb.breachBurst || 0;
-      const layerBrightness = Math.max(0.42, Math.min(1.22, 1 - diveDark * 0.54 + breach * 0.2));
-      const layerSaturate = Math.max(0.68, 1 - diveDark * 0.25 + breach * 0.15);
+      const layerBrightness = Math.max(0.44, Math.min(1.22, 1 - diveDark * 0.52 + breach * 0.2));
+      const layerSaturate = Math.max(0.7, 1 - diveDark * 0.24 + breach * 0.15);
       this.cardsLayerEl.style.filter =
         diveDark > 0.01 || breach > 0.01
           ? `brightness(${layerBrightness.toFixed(3)}) saturate(${layerSaturate.toFixed(3)})`

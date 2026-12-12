@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>活體水池 — Gmail 異形漂浮物件與深海下潛透明金屬球</title>
+    <title>活體水池 — 日常腦內小劇場分裂與透明金屬滾動球</title>
     <link rel="stylesheet" href="./styles/main.css" />
   </head>
   <body>
@@ -11,7 +11,7 @@
       <!-- WebGL2 光學水面 + 深海幽暗化 + 向心急縮水壓波 + 3D 光線追蹤透明拉絲金屬滾動球 -->
       <canvas id="water-webgl-canvas" aria-label="擬真光學水池與中央透明金屬滾動球"></canvas>
 
-      <!-- 隨機各異形狀的漂浮 Mail 圖片與資訊物件層 -->
+      <!-- 隨機異形生活物件與日常小劇場漂浮層 -->
       <div id="pool-cards-layer" class="pool-cards-layer"></div>
 
       <!-- 中央透明金屬球互動命中層 -->
@@ -19,43 +19,22 @@
         type="button"
         id="focus-orb"
         class="focus-orb-hit"
-        aria-label="連點或按住中央透明金屬球無極限深潛壓縮，放開瞬間衝回亮處炸開並冒出更多異形物件"
+        aria-label="連點或按住中央透明金屬球無極限深潛壓縮，放開瞬間衝回亮處炸開並連鎖分裂腦內小劇場"
       ></button>
 
-      <!-- 右上角極簡直覺控制列 -->
+      <!-- 右上角極簡生活化控制列（零帳號登入、100% 純本機隱私保護） -->
       <header class="hud-bar">
         <span id="orb-depth-badge" class="hud-depth-pill" hidden>深潛水壓 0.0m</span>
 
         <div id="pool-counter-pill" class="hud-stat-pill" aria-live="polite">
-          池面 <strong id="count-active">0</strong> · 水底 <strong id="count-reserve">0</strong>
+          池面 <strong id="count-active">0</strong> · 水底分裂池 <strong id="count-reserve">0</strong>
         </div>
 
-        <button type="button" id="btn-google-signin" class="hud-google-btn">
-          <svg class="google-g-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
-            <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
-            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
-            <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
-            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.3 7.4 24 12 24z"/>
-          </svg>
-          <span id="google-btn-label">使用 Google 登入</span>
+        <button type="button" id="btn-open-importer" class="hud-import-btn">
+          ＋ 倒入我的生活碎片
         </button>
 
-        <button
-          type="button"
-          id="btn-oauth-gear"
-          class="hud-icon-btn"
-          title="設定或重設 Google Client ID"
-          aria-label="設定 Google Client ID"
-        >
-          ⚙
-        </button>
-
-        <button type="button" id="btn-add-local-images" class="hud-btn">
-          🖼️ 丟入圖片
-        </button>
-        <input type="file" id="local-image-input" accept="image/*" multiple hidden />
-
-        <button type="button" id="btn-reset-pool" class="hud-btn" title="重置池面">
+        <button type="button" id="btn-reset-pool" class="hud-btn" title="重置回預設日常小劇場">
           ↺ 重置
         </button>
 
@@ -67,46 +46,53 @@
       <!-- 即時輕量狀態提示條 -->
       <div id="toast-banner" class="toast-banner" hidden aria-live="polite"></div>
 
-      <!-- 防呆 Google OAuth Client ID 綁定框（支援直接匯入 Google Cloud 下載的 .json 憑證檔） -->
-      <aside id="oauth-setup-modal" class="oauth-modal" hidden aria-labelledby="oauth-modal-title">
+      <!-- 三合一純本機生活碎片導入口（零登入、零上傳伺服器） -->
+      <aside id="life-import-modal" class="import-modal" hidden aria-labelledby="import-modal-title">
         <div class="drawer-head">
-          <h2 id="oauth-modal-title">設定 Google Web OAuth Client ID（避免 401 錯誤）</h2>
-          <button type="button" id="btn-close-oauth-modal" class="drawer-close" aria-label="關閉">✕</button>
+          <div>
+            <span class="privacy-badge">🔒 100% 本機記憶體執行 · 零上傳</span>
+            <h2 id="import-modal-title">把你的生活碎片丟進水池</h2>
+          </div>
+          <button type="button" id="btn-close-importer" class="drawer-close" aria-label="關閉">✕</button>
         </div>
 
-        <ul class="oauth-checklist">
-          <li>Google Cloud 啟用 <strong>Gmail API</strong>，並於 Test users 加入你的 Gmail。</li>
-          <li>建立 <strong>網頁應用程式 (Web application)</strong> 類型的 OAuth 用戶端 ID，JavaScript 來源加入 <code>http://localhost:4173</code>。</li>
-        </ul>
+        <!-- 入口 1：隨手打一句煩心事（自動生成水底回音分裂！） -->
+        <form id="thought-input-form" class="import-block">
+          <label class="block-label" for="input-custom-thought">💭 丟一句現在腦袋裡停不下來的事</label>
+          <div class="thought-input-row">
+            <input
+              type="text"
+              id="input-custom-thought"
+              class="thought-text-input"
+              placeholder="例如：明早簡報還沒做完、好想吃宵夜…"
+              maxlength="56"
+              autocomplete="off"
+            />
+            <button type="submit" id="btn-drop-thought" class="drop-thought-btn">噗通丟下水</button>
+          </div>
+        </form>
 
-        <button type="button" id="btn-pick-oauth-json" class="json-import-btn">
-          📂 最防呆：選取 Google 下載的 OAuth .json 檔自動提取 ID
-        </button>
-        <input type="file" id="oauth-json-file-input" accept=".json,application/json" hidden />
-
-        <input
-          type="text"
-          id="input-google-client-id"
-          class="oauth-input"
-          placeholder="或直接貼上：數字編號-亂碼.apps.googleusercontent.com"
-          autocomplete="off"
-          spellcheck="false"
-        />
-
-        <p id="oauth-validation-msg" class="oauth-validation-msg" hidden aria-live="polite"></p>
-
-        <div class="oauth-modal-actions">
-          <button type="button" id="btn-save-and-login" class="drawer-connect-btn">
-            驗證儲存並立即登入
+        <!-- 入口 2：相簿照片與螢幕截圖（亦支援隨時按 Ctrl+V 直接貼上） -->
+        <div class="import-block">
+          <span class="block-label">🖼️ 相簿照片 ／ 螢幕截圖（隨時按 <code>Ctrl+V</code> 也可直接貼圖下水）</span>
+          <button type="button" id="btn-pick-photos" class="picker-action-btn">
+            選取多張照片或截圖化為異形浮石
           </button>
-          <button type="button" id="btn-clear-client-id" class="clear-id-btn" title="清除已儲存的 ID">
-            清除快取
+          <input type="file" id="photo-file-input" accept="image/*" multiple hidden />
+        </div>
+
+        <!-- 入口 3：ChatGPT / Google Takeout 本機歷史紀錄檔 -->
+        <div class="import-block">
+          <span class="block-label">🗂️ ChatGPT ／ Google (Gemini・搜尋・YouTube) 匯出紀錄檔</span>
+          <button type="button" id="btn-pick-archives" class="picker-action-btn is-secondary">
+            選取 .zip / .json / .html 紀錄檔（免解壓直接倒入）
           </button>
+          <input type="file" id="archive-file-input" accept=".zip,.json,.html,.htm" multiple hidden />
         </div>
       </aside>
 
       <div id="interaction-whisper" class="interaction-whisper">
-        連點或按住中央透明金屬球無極限深潛（水色幽暗化、水壓波向中心急縮）· 放開瞬間衝回亮處炸開並冒出更多異形物件
+        越用力把中央金屬球壓進幽暗深海，放開衝回亮處時腦內小劇場就分裂得越滿池 · 隨時可按 Ctrl+V 貼圖或丟入自己的煩心事
       </div>
     </div>
 

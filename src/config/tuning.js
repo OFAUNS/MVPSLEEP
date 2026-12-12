@@ -1,29 +1,21 @@
 /**
  * 集中參數設定中心 (Single Source of Truth for Tuning)
- * 日後想調整視角 ② 深海幽暗化速率、向心急縮水壓波速度、3D 透明金屬球材質、隨機物件大小或預設 Google Client ID，
- * 只需修改本檔，完全不必動到物理引擎或 WebGL Shader 程式碼。
+ * 100% 純本機執行、零外部 API 與零帳號綁定。
+ * 日後想調整視角 ② 深海幽暗化速率、向心急縮水壓波速度、3D 透明金屬球材質或隨機異形物件大小，只需改本檔。
  */
 
 export const POOL_TUNING = {
-  // 0. Google 一鍵登入設定（將你的 Web OAuth Client ID 填入 defaultClientId 即可全站零設定一鍵登入）
-  oauth: {
-    defaultClientId: '',
-    storageKeyClientId: 'living_pool_google_client_id',
-    gmailScope: 'https://www.googleapis.com/auth/gmail.readonly',
-    maxMessagesToFetch: 28,
-  },
-
-  // 1. 池面與水底儲備佇列數量管理
+  // 1. 池面與水底分裂佇列數量管理
   deck: {
-    initialActiveCount: 11,   // 打開網頁或剛匯入 Gmail 時，先浮在水面上的物件數
-    maxActiveOnScreen: 42,    // 水面上同時彈跳的最大物件上限（超過時自動讓最舊邊緣物件沉回水底保 60fps）
+    initialActiveCount: 10,   // 開箱或批次導入時，先浮在水面上的種子物件數
+    maxActiveOnScreen: 40,    // 水面上同時彈跳的最大物件上限（超過時自動讓最舊物件沉回水底保 60fps）
   },
 
   // 2. 中央 3D 透明金屬滾動球（視角 ②：球維持中心滾動 ＋ 跟隨無極限下潛深海 ＋ 放開衝回亮處炸開）
   orb: {
     baseRadiusPx: 66,            // 中心金屬球維持在畫面中央滾動的飽滿半徑 (px)
     minHitRadiusPx: 62,          // 球維持中心不縮小，隨時好點好壓
-    sinkPerClick: 0.48,          // 每點一下增加的下潛深度（無上限！可一路壓到深海數十公尺）
+    sinkPerClick: 0.48,          // 每點一下增加的下潛深度（無上限！）
     sinkHoldRatePerSec: 1.55,    // 按住不放時每秒持續下潛速率（無上限！）
     comboWindowMs: 700,          // 連點模式下，停手超過幾毫秒即視為「放開」並衝回亮處炸開！
     abyssDarkenRate: 0.54,       // 周圍水色隨深度漸入幽暗深海的消光速率
@@ -33,8 +25,8 @@ export const POOL_TUNING = {
     suctionStrength: 1380,       // 深海水壓把四周異形物件捲向中心球的向心吸力
     vortexSwirlStrength: 320,    // 物件在深海漩渦中繞球旋轉的切線力
     reboundBlastSpeed: 1060,     // 鬆手衝回亮處瞬間，把所有物件往四面八方炸飛的初速基準 (px/s)
-    minSpawnOnRelease: 2,        // 輕壓鬆手時新冒出的物件數
-    maxSpawnOnRelease: 12,       // 深海鬆手衝回亮處時，一次噴出的最大新物件數
+    minSpawnOnRelease: 2,        // 輕壓鬆手時新分裂／冒出的物件數
+    maxSpawnOnRelease: 10,       // 深海鬆手衝回亮處時，一次分裂噴出的最大新物件數
     rollClickTorque: 5.8,        // 點擊球面偏心位置時驅動 3D 球體滾動的角衝量
     rollBrushTorque: 0.024,      // 滑鼠滑過球面時帶動球體滾動的摩擦係數
     rollDamping: 1.65,           // 球體在水中的滾動角速度阻尼
@@ -42,9 +34,9 @@ export const POOL_TUNING = {
 
   // 3. 隨機異形漂浮物件尺寸與剛體碰撞參數
   physics: {
-    baseShapeSizePx: 112,        // 異形物件基準尺寸 (px)
-    minSizeScale: 0.74,          // 隨機最小縮放倍率（輕巧碎晶／小水滴）
-    maxSizeScale: 1.34,          // 隨機最大縮放倍率（沉穩大鵝卵石／大圖塊）
+    baseShapeSizePx: 122,        // 異形物件基準尺寸 (px)，兼顧小劇場短句直讀性與圖片美感
+    minSizeScale: 0.78,          // 隨機最小縮放倍率（輕巧碎晶／小水滴）
+    maxSizeScale: 1.32,          // 隨機最大縮放倍率（沉穩大鵝卵石／大圖塊）
     wallRestitution: 0.89,       // 撞擊螢幕四邊水牆的反彈彈性係數
     cardRestitution: 0.86,       // 異形物件彼此碰撞的動量反彈係數
     waterDragFast: 0.9925,       // 高速飛彈時的低水阻

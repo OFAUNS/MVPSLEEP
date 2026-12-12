@@ -547,6 +547,11 @@ export class PoolWorld {
       b.y += b.vy * clampedDt;
       b.angleDeg += b.angularVel * clampedDt;
       b.angularVel *= Math.pow(0.22, clampedDt);
+      // Self-righting weighted buoy damping: spins freely on blast, then gently settles upright for effortless reading
+      b.angleDeg = ((((b.angleDeg + 180) % 360) + 360) % 360) - 180;
+      if (Math.abs(b.angularVel) < 45) {
+        b.angleDeg *= Math.pow(0.28, clampedDt);
+      }
 
       // Wall bounce using each object's individual dimensions
       const halfW = b.width * 0.5;

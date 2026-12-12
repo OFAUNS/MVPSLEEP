@@ -1,20 +1,20 @@
 /**
  * Thin Composition Root (`src/app.js`)
- * Wires together the 4 decoupled layers:
- *   Layer 1 (Adapters) -> Layer 2 (Domain Polymorphic Deck) -> Layer 3 (View-2 Dive-Follow PoolWorld) -> Layer 4 (WebGL2 Abyssal Water & Ray-Traced Chrome Sphere + Polymorphic DOM View + Audio)
+ * 100% Zero-Login, Zero-Network, Privacy-First 4-Layer Architecture:
+ *   Layer 1 (Inner-Theater + Local Photos/Thoughts + Local ChatGPT/Google Archives)
+ *   -> Layer 2 (Causal Chain-Split ItemDeck)
+ *   -> Layer 3 (View-2 Dive-Follow 3D Rolling PoolWorld)
+ *   -> Layer 4 (WebGL2 Abyssal Water & Ray-Traced Chrome Sphere + Dual-Mode Polymorphic DOM View + Audio)
  */
 
 import { POOL_TUNING } from './config/tuning.js';
 import { ItemDeck } from './domain/item-deck.js';
-import { loadMockMailPoolItems } from './adapters/mock-mail-adapter.js';
-import { convertImageFilesToPoolItems } from './adapters/image-drop-adapter.js';
+import { loadInnerTheaterScenario } from './adapters/inner-theater-adapter.js';
 import {
-  clearSavedClientId,
-  normalizeAndValidateClientId,
-  resolveConfiguredClientId,
-  saveClientIdLocally,
-  signInAndPourGmail,
-} from './adapters/gmail-adapter.js';
+  createItemsFromImageFiles,
+  createThoughtWithSplits,
+} from './adapters/life-input-adapter.js';
+import { parseArchiveFilesToPoolItems } from './adapters/archive-drop-adapter.js';
 import { PoolWorld } from './physics/pool-world.js';
 import { WaterWebGLRenderer } from './render/water-webgl.js';
 import { PoolDomView } from './render/pool-dom-view.js';
@@ -40,10 +40,9 @@ const domView = new PoolDomView({
 
 const sound = new WaterSoundEngine();
 
-let currentDatasetItems = loadMockMailPoolItems();
 let toastTimer = null;
 
-function showToast(message, durationMs = 3800) {
+function showToast(message, durationMs = 3600) {
   const banner = document.getElementById('toast-banner');
   if (!banner) return;
   banner.textContent = message;
@@ -63,10 +62,10 @@ function updateHudCounters() {
   if (reserveEl) reserveEl.textContent = String(deck.getReserveCount());
 }
 
-function loadDatasetIntoPool(items) {
-  currentDatasetItems = items;
-  const initialSurface = deck.loadBatch(items, POOL_TUNING.deck.initialActiveCount);
-  world.seedInitialItems(initialSurface);
+function bootDefaultInnerTheater() {
+  const scenario = loadInnerTheaterScenario();
+  const initialSeeds = deck.loadTheaterScenario(scenario);
+  world.seedInitialItems(initialSeeds);
   domView.syncBodies(world.bodies);
   waterRenderer.dropRipple(0.5, 0.5, 0.1, 0.55, true);
   updateHudCounters();
@@ -74,22 +73,27 @@ function loadDatasetIntoPool(items) {
 
 function handleOrbExplosion(explosion) {
   if (!explosion?.exploded) return;
-  const newlyPopped = deck.popNextForSplash(explosion.spawnCount);
+
+  // Sort active items by proximity to the center sphere right as it releases so the thoughts
+  // you sucked closest into the dark abyss split out their direct inner-monologue children!
+  const cx = world.orb.x;
+  const cy = world.orb.y;
+  const prioritizedActiveItems = [...world.bodies]
+    .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy))
+    .map((b) => b.item);
+
+  const newlyPopped = deck.popNextForSplash(explosion.spawnCount, prioritizedActiveItems);
   world.eruptItemsFromCenter(newlyPopped, explosion.energyLog);
   domView.syncBodies(world.bodies);
   waterRenderer.triggerExplosionWave(explosion.energyLog);
   sound.playReboundSplash(explosion.spawnCount);
   updateHudCounters();
+
   document.getElementById('interaction-whisper')?.classList.add('is-faded');
 }
 
-// 1. Seed initial varied-shape objects & auto-clean any corrupted localStorage Client ID on boot!
-loadDatasetIntoPool(currentDatasetItems);
-const hadRawStored = Boolean(localStorage.getItem(POOL_TUNING.oauth.storageKeyClientId));
-const bootValidClientId = resolveConfiguredClientId(POOL_TUNING);
-if (hadRawStored && !bootValidClientId) {
-  showToast('已自動清除先前格式不符的舊 Client ID 快取，點「使用 Google 登入」可重新綁定。', 4800);
-}
+// 1. Open immediately with Everyday Late-Night Inner-Theater Seeds
+bootDefaultInnerTheater();
 
 // 2. Viewport resize
 window.addEventListener('resize', () => {
@@ -130,7 +134,7 @@ if (orbHitBtn) {
   window.addEventListener('blur', onGlobalOrbRelease);
 }
 
-// 4. Stirring water & brushing over the 3D sphere to roll it freely
+// 4. Water surface stirring & brushing across the 3D sphere to roll it
 let lastPtr = null;
 document.getElementById('pool-viewport')?.addEventListener('pointermove', (ev) => {
   const now = performance.now();
@@ -157,38 +161,163 @@ document.getElementById('pool-viewport')?.addEventListener('pointermove', (ev) =
   lastPtr = { x, y, time: now };
 });
 
-// 5. Local Image Drop / Picker
-const imageInput = document.getElementById('local-image-input');
-document.getElementById('btn-add-local-images')?.addEventListener('click', () => {
-  imageInput?.click();
+// 5. All-In-One Local Life Fragment Importer (Typed Thoughts + Photos/Ctrl+V + ChatGPT/Google Archives)
+const importModal = document.getElementById('life-import-modal');
+const customThoughtInput = document.getElementById('input-custom-thought');
+const photoFileInput = document.getElementById('photo-file-input');
+const archiveFileInput = document.getElementById('archive-file-input');
+
+document.getElementById('btn-open-importer')?.addEventListener('click', () => {
+  if (!importModal) return;
+  importModal.hidden = !importModal.hidden;
+  if (!importModal.hidden) {
+    customThoughtInput?.focus();
+  }
 });
 
-function ingestLocalFiles(files, dropX = window.innerWidth * 0.5, dropY = window.innerHeight * 0.35) {
-  const newItems = convertImageFilesToPoolItems(files);
-  if (newItems.length === 0) return;
-  deck.appendDirectItems(newItems);
-  world.dropItemsAt(newItems, dropX, dropY);
+document.getElementById('btn-close-importer')?.addEventListener('click', () => {
+  if (importModal) importModal.hidden = true;
+});
+
+function dropCustomThoughtOntoPool(text, dropX = window.innerWidth * 0.5, dropY = window.innerHeight * 0.28) {
+  const bundle = createThoughtWithSplits(text);
+  if (!bundle) return;
+
+  const added = deck.appendImmediateWithSplits([bundle.surfaceItem], bundle.hiddenSplits);
+  world.dropItemsAt(added, dropX, dropY);
   domView.syncBodies(world.bodies);
-  waterRenderer.dropRipple(dropX / window.innerWidth, dropY / window.innerHeight, 0.07, 0.65, false);
+  waterRenderer.dropRipple(dropX / window.innerWidth, dropY / window.innerHeight, 0.075, 0.68, false);
+  sound.playSinkPulse(0.2);
   updateHudCounters();
+  showToast('噗通！已丟入水池（壓球深潛放開時，這個念頭也會分裂出衍生回音）');
 }
 
-imageInput?.addEventListener('change', () => {
-  ingestLocalFiles(imageInput.files);
-  imageInput.value = '';
+document.getElementById('thought-input-form')?.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const val = customThoughtInput?.value.trim() || '';
+  if (!val) return;
+  dropCustomThoughtOntoPool(val);
+  if (customThoughtInput) customThoughtInput.value = '';
 });
 
+function ingestPhotoFiles(files, dropX = window.innerWidth * 0.5, dropY = window.innerHeight * 0.34) {
+  const photos = createItemsFromImageFiles(files);
+  if (photos.length === 0) return 0;
+
+  if (photos.length <= 5) {
+    const added = deck.appendImmediateWithSplits(photos, []);
+    world.dropItemsAt(added, dropX, dropY);
+  } else {
+    // Pour first 6 onto the surface immediately, hide the rest underwater for ball-release eruptions!
+    const immediate = photos.slice(0, 6);
+    const underwater = photos.slice(6);
+    const added = deck.appendImmediateWithSplits(immediate, []);
+    deck.enqueueUserReserves(underwater);
+    world.dropItemsAt(added, dropX, dropY);
+  }
+
+  domView.syncBodies(world.bodies);
+  waterRenderer.dropRipple(dropX / window.innerWidth, dropY / window.innerHeight, 0.08, 0.72, false);
+  updateHudCounters();
+  showToast(
+    photos.length > 5
+      ? `已倒入 ${photos.length} 張照片（6 張浮上水面，${photos.length - 6} 張潛伏水底等你壓球炸出！）`
+      : `已將 ${photos.length} 張生活畫面化為異形浮石丟入水池！`
+  );
+  return photos.length;
+}
+
+async function ingestArchiveFiles(files) {
+  try {
+    showToast('正在瀏覽器本機解析紀錄檔……', 0);
+    const recordItems = await parseArchiveFilesToPoolItems(files);
+    if (recordItems.length === 0) {
+      showToast('未在檔案中找到 ChatGPT 本人提問或 Google 活動紀錄。', 4200);
+      return;
+    }
+
+    const surface = deck.loadBatch(recordItems, POOL_TUNING.deck.initialActiveCount);
+    world.seedInitialItems(surface);
+    domView.syncBodies(world.bodies);
+    waterRenderer.dropRipple(0.5, 0.5, 0.11, 0.75, true);
+    updateHudCounters();
+    if (importModal) importModal.hidden = true;
+    showToast(
+      `成功在本地化入 ${recordItems.length} 筆真實紀錄異形碎晶！（壓球深潛放開可噴出更多紀錄）`,
+      4600
+    );
+  } catch (err) {
+    showToast(`解析紀錄檔失敗：${err?.message || '格式不符'}`, 4500);
+  }
+}
+
+document.getElementById('btn-pick-photos')?.addEventListener('click', () => {
+  photoFileInput?.click();
+});
+
+photoFileInput?.addEventListener('change', () => {
+  ingestPhotoFiles(photoFileInput.files);
+  photoFileInput.value = '';
+  if (importModal) importModal.hidden = true;
+});
+
+document.getElementById('btn-pick-archives')?.addEventListener('click', () => {
+  archiveFileInput?.click();
+});
+
+archiveFileInput?.addEventListener('change', () => {
+  if (archiveFileInput.files?.length) {
+    ingestArchiveFiles(archiveFileInput.files);
+  }
+  archiveFileInput.value = '';
+});
+
+// Global Ctrl+V Clipboard Paste (Paste screenshot image OR text worry anywhere on the pool!)
+window.addEventListener('paste', (ev) => {
+  const activeTag = document.activeElement?.tagName;
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+  const items = Array.from(ev.clipboardData?.items || []);
+  const imageFiles = items
+    .filter((it) => it.kind === 'file' && /^image\//i.test(it.type))
+    .map((it) => it.getAsFile())
+    .filter(Boolean);
+
+  if (imageFiles.length > 0) {
+    ev.preventDefault();
+    ingestPhotoFiles(imageFiles);
+    return;
+  }
+
+  const pastedText = ev.clipboardData?.getData('text/plain')?.trim();
+  if (pastedText) {
+    ev.preventDefault();
+    dropCustomThoughtOntoPool(pastedText);
+  }
+});
+
+// Global Drag & Drop onto Pool (Auto-detects images vs .zip/.json/.html exports!)
 window.addEventListener('dragover', (ev) => ev.preventDefault());
 window.addEventListener('drop', (ev) => {
   ev.preventDefault();
-  if (ev.dataTransfer?.files?.length) {
-    ingestLocalFiles(ev.dataTransfer.files, ev.clientX, ev.clientY);
+  const dropped = Array.from(ev.dataTransfer?.files || []);
+  if (dropped.length === 0) return;
+
+  const imgs = dropped.filter((f) => /^image\//i.test(f.type || ''));
+  const archives = dropped.filter((f) => /\.(zip|json|html|htm)$/i.test(f.name || ''));
+
+  if (imgs.length > 0) {
+    ingestPhotoFiles(imgs, ev.clientX, ev.clientY);
+  }
+  if (archives.length > 0) {
+    ingestArchiveFiles(archives);
   }
 });
 
 // 6. Reset & Sound controls
 document.getElementById('btn-reset-pool')?.addEventListener('click', () => {
-  loadDatasetIntoPool(currentDatasetItems);
+  bootDefaultInnerTheater();
+  showToast('已重置回預設日常腦內小劇場', 2400);
 });
 
 document.getElementById('btn-sound-toggle')?.addEventListener('click', async (ev) => {
@@ -198,125 +327,7 @@ document.getElementById('btn-sound-toggle')?.addEventListener('click', async (ev
   btn.textContent = on ? '🔊 水聲開啟' : '🔇 水聲';
 });
 
-// 7. Intuitive One-Click Google Login + Pre-Flight Validator & OAuth JSON Auto-Extractor
-const googleSignInBtn = document.getElementById('btn-google-signin');
-const googleBtnLabel = document.getElementById('google-btn-label');
-const oauthModal = document.getElementById('oauth-setup-modal');
-const clientIdInput = document.getElementById('input-google-client-id');
-const validationMsgEl = document.getElementById('oauth-validation-msg');
-const oauthJsonInput = document.getElementById('oauth-json-file-input');
-
-function renderValidationFeedback(checkResult) {
-  if (!validationMsgEl) return;
-  if (!checkResult) {
-    validationMsgEl.hidden = true;
-    return;
-  }
-  validationMsgEl.hidden = false;
-  validationMsgEl.classList.toggle('is-ok', checkResult.valid);
-  validationMsgEl.textContent = checkResult.valid
-    ? `✓ 格式正確：${checkResult.clientId}`
-    : `⚠ ${checkResult.reason}`;
-}
-
-async function triggerOneClickGmailImport(explicitClientId) {
-  const cid = explicitClientId || resolveConfiguredClientId(POOL_TUNING);
-  if (!cid) {
-    if (oauthModal) {
-      if (clientIdInput) clientIdInput.value = '';
-      renderValidationFeedback(null);
-      oauthModal.hidden = false;
-      clientIdInput?.focus();
-    }
-    return;
-  }
-
-  if (oauthModal) oauthModal.hidden = true;
-  if (googleSignInBtn) googleSignInBtn.disabled = true;
-
-  try {
-    showToast('正在開啟 Google 登入並自動讀取最近信件……', 0);
-    const gmailItems = await signInAndPourGmail({
-      clientId: cid,
-      tuning: POOL_TUNING,
-      onProgress: (msg) => showToast(msg, 0),
-    });
-
-    if (gmailItems.length === 0) {
-      showToast('已登入 Google，但信箱內沒有可顯示的近期信件。', 4200);
-    } else {
-      loadDatasetIntoPool(gmailItems);
-      if (googleBtnLabel) googleBtnLabel.textContent = '同步最新 Gmail';
-      showToast(`已自動倒入 ${gmailItems.length} 封 Gmail 異形物件！`, 4500);
-    }
-  } catch (err) {
-    showToast(err?.message || 'Google 登入未完成', 5600);
-  } finally {
-    if (googleSignInBtn) googleSignInBtn.disabled = false;
-  }
-}
-
-googleSignInBtn?.addEventListener('click', () => {
-  triggerOneClickGmailImport();
-});
-
-document.getElementById('btn-oauth-gear')?.addEventListener('click', () => {
-  if (!oauthModal) return;
-  if (clientIdInput) {
-    clientIdInput.value = resolveConfiguredClientId(POOL_TUNING);
-  }
-  renderValidationFeedback(null);
-  oauthModal.hidden = !oauthModal.hidden;
-});
-
-document.getElementById('btn-close-oauth-modal')?.addEventListener('click', () => {
-  if (oauthModal) oauthModal.hidden = true;
-});
-
-clientIdInput?.addEventListener('input', () => {
-  const raw = clientIdInput.value.trim();
-  if (!raw) {
-    renderValidationFeedback(null);
-    return;
-  }
-  renderValidationFeedback(normalizeAndValidateClientId(raw));
-});
-
-document.getElementById('btn-pick-oauth-json')?.addEventListener('click', () => {
-  oauthJsonInput?.click();
-});
-
-oauthJsonInput?.addEventListener('change', async () => {
-  const file = oauthJsonInput.files?.[0];
-  oauthJsonInput.value = '';
-  if (!file) return;
-
-  const text = await file.text();
-  const check = saveClientIdLocally(text, POOL_TUNING);
-  renderValidationFeedback(check);
-  if (check.valid && clientIdInput) {
-    clientIdInput.value = check.clientId;
-  }
-});
-
-document.getElementById('btn-save-and-login')?.addEventListener('click', () => {
-  const check = saveClientIdLocally(clientIdInput?.value || '', POOL_TUNING);
-  renderValidationFeedback(check);
-  if (!check.valid) return;
-  triggerOneClickGmailImport(check.clientId);
-});
-
-document.getElementById('btn-clear-client-id')?.addEventListener('click', () => {
-  clearSavedClientId(POOL_TUNING);
-  if (clientIdInput) clientIdInput.value = '';
-  if (googleBtnLabel) googleBtnLabel.textContent = '使用 Google 登入';
-  renderValidationFeedback({
-    valid: true,
-    clientId: '已清除本機儲存的 Client ID 快取，請貼上新的 Web Client ID 或選取 .json 檔。',
-  });
-});
-
-// 8. Main 60fps Loop
+// 7. Main 60fps Simulation & Optical Water Render Loop
 let prevFrameMs = performance.now();
 
 function frame(nowMs) {
