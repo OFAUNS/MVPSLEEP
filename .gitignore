@@ -1,0 +1,21 @@
+# Local OAuth config or user secrets - NEVER commit
+*.local.json
+.env*
+oauth-client*.json
+
+# Personal images or test drops
+user-exports/
+local-data/
+*.zip
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+
+# Runtime
+node_modules/
+*.log
+tmp/

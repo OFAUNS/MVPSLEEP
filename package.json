@@ -1,0 +1,14 @@
+{
+  "name": "living-mail-pool-mvp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "全螢幕 WebGL2 光學水池 × 中央聚焦球物理聚散 × Gmail 漂浮圖片物件 MVP（四層解耦架構）",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/dev-server.mjs",
+    "test": "node --test tests/layered-pool.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>活體水池 — Gmail 漂浮物件與聚焦水球互動</title>
+    <link rel="stylesheet" href="./styles/main.css" />
+  </head>
+  <body>
+    <!-- 全螢幕光學水面與物理互動舞台 (100vw x 100vh) -->
+    <div id="pool-viewport" class="pool-viewport">
+      <div id="pool-camera-stage" class="pool-camera-stage">
+        <canvas id="water-webgl-canvas" aria-label="擬真光學水池背景"></canvas>
+
+        <!-- 漂浮彈跳的 Mail 圖片與資訊物件層 -->
+        <div id="pool-cards-layer" class="pool-cards-layer"></div>
+
+        <!-- 中央聚焦水球漩渦光環與球體 -->
+        <div id="focus-orb-ring" class="focus-orb-ring" aria-hidden="true"></div>
+        <button
+          type="button"
+          id="focus-orb"
+          class="focus-orb"
+          aria-label="點擊或按住中央水球聚焦下壓，放開後反彈並冒出更多物件"
+        >
+          <span class="orb-specular" aria-hidden="true"></span>
+          <span class="orb-caustic-core" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <!-- 右上角極簡毛玻璃控制膠囊（平時不遮擋水面） -->
+      <header class="hud-bar">
+        <div id="pool-counter-pill" class="hud-stat-pill" aria-live="polite">
+          池面 <strong id="count-active">0</strong> · 水底待冒出 <strong id="count-reserve">0</strong>
+        </div>
+
+        <button type="button" id="btn-toggle-gmail-drawer" class="hud-btn is-primary">
+          ✉️ Google 登入倒入 Mail
+        </button>
+
+        <button type="button" id="btn-add-local-images" class="hud-btn">
+          🖼️ 丟入圖片
+        </button>
+        <input type="file" id="local-image-input" accept="image/*" multiple hidden />
+
+        <button type="button" id="btn-reset-pool" class="hud-btn" title="重置水面物件數量">
+          ↺ 重置
+        </button>
+
+        <button type="button" id="btn-sound-toggle" class="hud-btn" aria-pressed="false">
+          🔇 水聲
+        </button>
+      </header>
+
+      <!-- 可收合的 Google Gmail OAuth 連線小抽屜 -->
+      <aside id="gmail-drawer" class="gmail-drawer" hidden aria-labelledby="drawer-title">
+        <div class="drawer-head">
+          <h2 id="drawer-title">登入 Google 倒入最近 Mail 圖片與資訊</h2>
+          <button type="button" id="btn-close-drawer" class="drawer-close" aria-label="關閉">✕</button>
+        </div>
+
+        <p class="drawer-desc">
+          僅申請唯讀權限 <code>gmail.readonly</code>，直接於瀏覽器記憶體擷取最近信件內嵌圖片、商品海報與主旨化為水面漂浮物件（零後端儲存）。
+        </p>
+
+        <label class="drawer-field" for="input-google-client-id">
+          <span>Google Web OAuth Client ID</span>
+          <input
+            type="text"
+            id="input-google-client-id"
+            placeholder="例如：123456789-abc...apps.googleusercontent.com"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </label>
+
+        <div class="drawer-actions">
+          <button type="button" id="btn-connect-gmail" class="drawer-connect-btn">
+            連接 Google 並倒入最近信件
+          </button>
+        </div>
+
+        <p id="gmail-status-msg" class="drawer-status" aria-live="polite">
+          提示：本機測試請以 <code>http://localhost:4173</code> 開啟，並將該網址加入 Google Cloud Authorized JavaScript origins。
+        </p>
+      </aside>
+
+      <!-- 底部極淡互動提示（體驗過一次反彈後自動淡化） -->
+      <div id="interaction-whisper" class="interaction-whisper">
+        連點或按住中央水球越陷越深、物件向內聚集 · 一放開即猛烈上彈並從水底冒出更多信件圖片
+      </div>
+    </div>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
