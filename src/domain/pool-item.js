@@ -1,22 +1,22 @@
 /**
- * Domain Layer — Canonical `PoolItem` Schema, Polymorphic Random Shape Generator,
- * and Everyday Life / Late-Night Inner-Theater Backdrop Generator.
+ * Domain Layer — Canonical `PoolItem` Schema & Organic Surface-Tension Liquid Droplet Generator.
  *
- * Supports two distinct visual presentation modes via `kind`:
- * - `'photo'`: Real user photo or screenshot -> clean unobstructed full-bleed imagery
- * - `'thought'` | `'record'`: Everyday inner-theater thought, custom typed worry, or local
- *   ChatGPT/Google history snippet -> atmospheric glass artwork + readable face text!
+ * Visual Philosophy (A + B + C):
+ * - 100% pure smooth surface-tension liquid curves (`clipPathCss: 'none'` — zero sharp straight polygons).
+ * - `'photo'`: Real user photo or pasted screenshot wrapped inside a glossy, jelly-deformable liquid membrane.
+ * - `'thought'` | `'record'`: Pure translucent liquid-glass droplet (`imageUrl: ''`) letting live WebGL2
+ *   water ripples & caustics refract directly through its body, with subtractive ephemeral text.
  */
 
 import { POOL_TUNING } from '../config/tuning.js';
 
 const ACCENT_PALETTE = [
   '#38bdf8', // Sky Cyan
-  '#f59e0b', // Amber Gold
-  '#a78bfa', // Violet Glow
-  '#34d399', // Emerald Mint
-  '#fb7185', // Coral Rose
-  '#60a5fa', // Sapphire Blue
+  '#67e8f9', // Aqua Ice
+  '#a78bfa', // Bioluminescent Violet
+  '#34d399', // Seafoam Mint
+  '#fb7185', // Coral Glow
+  '#60a5fa', // Deep Azure
 ];
 
 function hashString(input = '') {
@@ -37,56 +37,46 @@ function createSeededRng(seedInt) {
   };
 }
 
-function buildCrystalPolygonCss(rng, vertexCount = 7) {
-  const pts = [];
-  for (let i = 0; i < vertexCount; i += 1) {
-    const baseAngle = (i / vertexCount) * Math.PI * 2;
-    const jitterAngle = baseAngle + (rng() - 0.5) * (Math.PI / vertexCount) * 0.72;
-    const rad = 44 + rng() * 6;
-    const x = (50 + Math.cos(jitterAngle) * rad).toFixed(1);
-    const y = (50 + Math.sin(jitterAngle) * rad).toFixed(1);
-    pts.push(`${x}% ${y}%`);
-  }
-  return `polygon(${pts.join(', ')})`;
-}
-
+/**
+ * Generate 100% smooth surface-tension fluid droplet silhouettes (zero straight-edge polygons).
+ */
 export function buildRandomShapeProfile(seedInt, tuning = POOL_TUNING) {
   const rng = createSeededRng(seedInt);
-  const archetypes = ['blob', 'shard', 'circle', 'pebble', 'capsule', 'gem'];
+  const archetypes = ['droplet', 'jelly-blob', 'bubble', 'ovoid', 'liquid-pill'];
   const shapeType = archetypes[Math.floor(rng() * archetypes.length)];
 
   const minS = tuning.physics?.minSizeScale ?? 0.78;
-  const maxS = tuning.physics?.maxSizeScale ?? 1.32;
+  const maxS = tuning.physics?.maxSizeScale ?? 1.30;
   const sizeScale = Number((minS + rng() * (maxS - minS)).toFixed(3));
-  const basePx = tuning.physics?.baseShapeSizePx ?? 122;
+  const basePx = tuning.physics?.baseShapeSizePx ?? 118;
 
   let aspect = 1.0;
-  let borderRadiusCss = '26px';
-  let clipPathCss = 'none';
+  let borderRadiusCss = '50%';
+  const clipPathCss = 'none';
 
-  if (shapeType === 'blob') {
-    aspect = 1.06 + rng() * 0.22;
-    const r = Array.from({ length: 4 }, () => Math.round(35 + rng() * 32));
+  if (shapeType === 'droplet') {
+    aspect = 0.94 + rng() * 0.16;
+    const a = Math.round(42 + rng() * 22);
+    const b = Math.round(38 + rng() * 24);
+    const c = Math.round(44 + rng() * 20);
+    const d = Math.round(36 + rng() * 24);
+    borderRadiusCss = `${a}% ${100 - a}% ${b}% ${100 - b}% / ${c}% ${d}% ${100 - d}% ${100 - c}%`;
+  } else if (shapeType === 'jelly-blob') {
+    aspect = 1.05 + rng() * 0.22;
+    const r = Array.from({ length: 4 }, () => Math.round(37 + rng() * 26));
     borderRadiusCss = `${r[0]}% ${100 - r[0]}% ${r[1]}% ${100 - r[1]}% / ${r[2]}% ${r[3]}% ${100 - r[3]}% ${100 - r[2]}%`;
-  } else if (shapeType === 'pebble') {
-    aspect = 0.88 + rng() * 0.18;
-    const a = Math.round(52 + rng() * 20);
-    const b = Math.round(38 + rng() * 22);
-    borderRadiusCss = `${a}% ${100 - a}% ${b}% ${100 - b}% / ${b}% ${a}% ${100 - a}% ${100 - b}%`;
-  } else if (shapeType === 'circle') {
+  } else if (shapeType === 'bubble') {
     aspect = 1.0;
     borderRadiusCss = '50%';
-  } else if (shapeType === 'capsule') {
-    aspect = 1.32 + rng() * 0.22;
-    borderRadiusCss = '999px';
-  } else if (shapeType === 'shard') {
-    aspect = 0.96 + rng() * 0.22;
-    borderRadiusCss = '0px';
-    clipPathCss = buildCrystalPolygonCss(rng, 7);
+  } else if (shapeType === 'ovoid') {
+    aspect = 0.88 + rng() * 0.18;
+    const a = Math.round(50 + rng() * 16);
+    const b = Math.round(40 + rng() * 18);
+    borderRadiusCss = `${a}% ${100 - a}% ${b}% ${100 - b}% / ${b}% ${a}% ${100 - a}% ${100 - b}%`;
   } else {
-    aspect = 0.95 + rng() * 0.2;
-    borderRadiusCss = '0px';
-    clipPathCss = buildCrystalPolygonCss(rng, 6);
+    // 'liquid-pill'
+    aspect = 1.26 + rng() * 0.22;
+    borderRadiusCss = '999px';
   }
 
   const widthPx = Math.round(basePx * sizeScale * Math.sqrt(aspect));
@@ -104,39 +94,6 @@ export function buildRandomShapeProfile(seedInt, tuning = POOL_TUNING) {
     borderRadiusCss,
     clipPathCss,
   });
-}
-
-/**
- * Generate soft, atmospheric abstract glass backdrop SVG so text overlaid on `thought` / `record`
- * stones remains effortlessly legible while glowing like jewel-toned river glass.
- */
-export function buildThoughtBackdropDataUri({ seed = 0, isDerivative = false }) {
-  const variant = Math.abs(seed) % 6;
-  const palettes = [
-    ['#0b1d35', '#0e4f79', '#38bdf8'],
-    ['#1d1642', '#4c1d95', '#c084fc'],
-    ['#082f2c', '#0f5e59', '#34d399'],
-    ['#36102c', '#831843', '#fb7185'],
-    ['#2b1c0c', '#78350f', '#fbbf24'],
-    ['#0f1e45', '#1e3a8a', '#60a5fa'],
-  ];
-  const [bg0, bg1, glow] = palettes[variant];
-  const orbOpacity = isDerivative ? '0.32' : '0.24';
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 220" width="260" height="220">
-    <defs>
-      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="${bg0}"/>
-        <stop offset="100%" stop-color="${bg1}"/>
-      </linearGradient>
-    </defs>
-    <rect width="260" height="220" fill="url(#g)"/>
-    <circle cx="196" cy="54" r="58" fill="${glow}" opacity="${orbOpacity}"/>
-    <circle cx="52" cy="176" r="64" fill="${glow}" opacity="0.14"/>
-    <path d="M0 148 Q85 124 170 148 T260 146 L260 220 L0 220 Z" fill="${bg0}" opacity="0.52"/>
-  </svg>`;
-
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
 let autoSeq = 1;
@@ -160,9 +117,8 @@ export function createPoolItem(raw = {}) {
   const seed = hashString(`${id}:${sender}:${title}`);
   const accentColor = raw.accentColor || ACCENT_PALETTE[seed % ACCENT_PALETTE.length];
 
-  const imageUrl = hasRealImage
-    ? String(raw.imageUrl).trim()
-    : buildThoughtBackdropDataUri({ seed, isDerivative: tier > 0 });
+  // Photo items carry their real image URL; thought/record items stay transparent for pure liquid-glass refraction
+  const imageUrl = hasRealImage ? String(raw.imageUrl).trim() : '';
 
   const shape = raw.shape && Object.isFrozen(raw.shape)
     ? raw.shape

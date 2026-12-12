@@ -51,24 +51,45 @@ body {
   transition: filter 0.12s linear;
 }
 
-/* ---------------- Polymorphic Varied-Shape Floating Stones & Photos ---------------- */
+/* ---------------- (A + B + C) Translucent Liquid-Glass Droplets, Jelly Membrane & Bubbles ---------------- */
 .mail-float-card {
   position: absolute;
   top: 0;
   left: 0;
   pointer-events: auto;
   cursor: grab;
-  will-change: transform;
+  will-change: transform, opacity;
   transform-style: preserve-3d;
-  filter: drop-shadow(0 16px 20px rgba(0, 9, 22, 0.68))
-    drop-shadow(0 0 1px rgba(186, 230, 253, 0.55));
-  transition: filter 0.2s ease;
+  filter: drop-shadow(0 12px 18px rgba(0, 12, 28, 0.44));
+  transition: filter 0.22s ease;
 }
 
 .mail-float-card:hover {
   z-index: 30;
-  filter: drop-shadow(0 22px 28px rgba(0, 10, 26, 0.85))
-    drop-shadow(0 0 12px rgba(56, 189, 248, 0.6));
+  filter: drop-shadow(0 18px 26px rgba(0, 14, 34, 0.68))
+    drop-shadow(0 0 14px rgba(103, 232, 249, 0.48));
+}
+
+/* (C) Delicate white surface-tension waterline ring around floating droplets */
+.waterline-ring {
+  position: absolute;
+  inset: -4px;
+  border: 1px solid rgba(224, 247, 255, 0.34);
+  box-shadow: 0 0 10px rgba(125, 211, 252, 0.18);
+  pointer-events: none;
+  opacity: 0.72;
+  animation: waterlinePulse 3.2s ease-in-out infinite alternate;
+}
+
+@keyframes waterlinePulse {
+  0% {
+    transform: scale(0.985);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1.035);
+    opacity: 0.82;
+  }
 }
 
 .mail-card-media {
@@ -76,13 +97,47 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: rgba(10, 30, 52, 0.82);
-  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.48),
-    inset 0 -3px 8px rgba(2, 12, 28, 0.65);
 }
 
-.mail-card-media.is-fallback-gradient {
-  background: linear-gradient(135deg, #0f2942, #0ea5e9);
+/* (A) True Translucent Liquid-Glass Membrane: lets live WebGL2 water ripples & caustics shine through! */
+.mail-card-media.is-liquid-glass {
+  background: radial-gradient(
+    circle at 28% 24%,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(165, 238, 255, 0.09) 34%,
+    rgba(8, 32, 56, 0.12) 72%,
+    rgba(103, 232, 249, 0.22) 100%
+  );
+  backdrop-filter: blur(1.6px) saturate(1.22);
+  -webkit-backdrop-filter: blur(1.6px) saturate(1.22);
+  box-shadow:
+    inset 0 2.5px 5px rgba(255, 255, 255, 0.78),
+    inset -2.5px -3px 8px rgba(56, 189, 248, 0.42),
+    inset 2.5px -2px 7px rgba(167, 139, 250, 0.28),
+    inset 0 0 14px rgba(186, 238, 255, 0.16),
+    0 0 0 1px rgba(224, 247, 255, 0.38);
+  transition: background 0.35s ease, backdrop-filter 0.35s ease;
+}
+
+/* Softly frost slightly when ephemeral text is active or hovered so text is effortlessly crisp */
+.mail-float-card.is-text-revealed .mail-card-media.is-liquid-glass,
+.mail-float-card:hover .mail-card-media.is-liquid-glass {
+  background: radial-gradient(
+    circle at 28% 22%,
+    rgba(224, 247, 255, 0.28) 0%,
+    rgba(8, 30, 54, 0.46) 54%,
+    rgba(6, 24, 46, 0.56) 100%
+  );
+  backdrop-filter: blur(4px) saturate(1.3);
+  -webkit-backdrop-filter: blur(4px) saturate(1.3);
+}
+
+.mail-card-media.is-photo-droplet {
+  background: rgba(8, 26, 46, 0.35);
+  box-shadow:
+    inset 0 2.5px 5px rgba(255, 255, 255, 0.72),
+    inset 0 -3px 9px rgba(2, 12, 28, 0.55),
+    0 0 0 1.2px rgba(224, 247, 255, 0.44);
 }
 
 .mail-card-img {
@@ -93,19 +148,48 @@ body {
   pointer-events: none;
 }
 
+/* Specular water-droplet top highlight & bottom caustic rim */
 .mail-card-sheen {
   position: absolute;
   inset: 0;
-  background: radial-gradient(
-    circle at 28% 22%,
-    rgba(255, 255, 255, 0.34) 0%,
-    rgba(255, 255, 255, 0.04) 44%,
-    rgba(2, 12, 27, 0.46) 100%
-  );
+  background:
+    radial-gradient(
+      ellipse 42% 24% at 30% 18%,
+      rgba(255, 255, 255, 0.62) 0%,
+      rgba(255, 255, 255, 0.08) 65%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 52% 26% at 66% 84%,
+      rgba(125, 228, 255, 0.26) 0%,
+      transparent 75%
+    );
   pointer-events: none;
 }
 
-/* Readable face text inside organic blobs, circles, and crystal polygons */
+/* Tiny glowing jewel spark inside calm text-free droplets */
+.droplet-core-spark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, #ffffff 0%, var(--card-accent, #38bdf8) 58%, transparent 100%);
+  box-shadow: 0 0 12px var(--card-accent, #38bdf8);
+  opacity: 0.78;
+  pointer-events: none;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.mail-float-card.is-text-revealed .droplet-core-spark,
+.mail-float-card:hover .droplet-core-spark {
+  opacity: 0.14;
+  transform: translate(-50%, -50%) scale(1.8);
+}
+
+/* (B) Subtractive Ephemeral Typography: calm & invisible by default, graceful reveal on eruption/hit/hover */
 .thought-stone-face {
   position: absolute;
   inset: 0;
@@ -114,8 +198,17 @@ body {
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 16% 15%;
+  padding: 15% 14%;
   pointer-events: none;
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 0.44s cubic-bezier(0.22, 1, 0.36, 1), transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mail-float-card.is-text-revealed .thought-stone-face,
+.mail-float-card:hover .thought-stone-face {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .thought-stone-tag {
@@ -124,11 +217,11 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 9.8px;
+  font-size: 9.6px;
   font-weight: 600;
-  color: #bae6fd;
-  background: rgba(3, 12, 24, 0.56);
-  border: 1px solid rgba(186, 230, 253, 0.25);
+  color: #e0f2fe;
+  background: rgba(4, 18, 34, 0.46);
+  border: 1px solid rgba(186, 230, 253, 0.32);
   border-radius: 999px;
   padding: 1px 7px;
   margin-bottom: 4px;
@@ -136,16 +229,48 @@ body {
 
 .thought-stone-text {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 11.4px;
   font-weight: 600;
   line-height: 1.32;
   color: #f8fafc;
-  text-shadow: 0 1px 4px rgba(0, 6, 16, 0.92);
+  text-shadow: 0 1px 6px rgba(0, 8, 20, 0.92);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
+}
+
+/* (C) Rising & Popping Underwater Eruption Bubbles */
+.eruption-bubble {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 32% 30%,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(186, 238, 255, 0.45) 45%,
+    rgba(125, 211, 252, 0.12) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 0 8px rgba(186, 238, 255, 0.55);
+  transform: translate(-50%, -50%) scale(0.35);
+  animation: eruptionBubbleRise cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes eruptionBubbleRise {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  72% {
+    opacity: 0.88;
+    transform: translate(calc(-50% + var(--bx, 0px) * 0.82), calc(-50% + var(--by, -32px) * 0.82)) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--bx, 0px)), calc(-50% + var(--by, -32px))) scale(1.45);
+  }
 }
 
 .mail-card-caption {
@@ -156,7 +281,7 @@ body {
   width: 220px;
   padding: 8px 11px;
   border-radius: 12px;
-  background: rgba(5, 16, 30, 0.94);
+  background: rgba(5, 16, 30, 0.92);
   border: 1px solid rgba(125, 211, 252, 0.38);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
   opacity: 0;
@@ -183,15 +308,15 @@ body {
   color: #7dd3fc;
 }
 
-/* ---------------- Transparent Hit Target over Ray-Traced WebGL2 Metallic Sphere ---------------- */
+/* ---------------- Dynamic Hit Target over Roaming Ray-Traced WebGL2 Metallic Sphere ---------------- */
 .focus-orb-hit {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: 0;
+  top: 0;
   width: 132px;
   height: 132px;
   border-radius: 50%;
-  transform: translate(-50%, -50%);
+  will-change: transform, width, height;
   background: transparent;
   border: none;
   padding: 0;

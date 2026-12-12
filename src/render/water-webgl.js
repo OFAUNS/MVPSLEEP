@@ -1,14 +1,15 @@
 /**
- * Render Layer — `WaterWebGLRenderer` (View 2: Dive-Follow Abyssal Camera)
+ * Render Layer — `WaterWebGLRenderer`
+ * View ① + View ② Hybrid Abyssal Z-Axis Warp Tunnel + Dynamic Roaming 3D Chrome Sphere
  *
  * Visual Choreography:
- * 1. Full-size Ray-Traced 3D Translucent Brushed-Chrome Sphere stays rolling at screen center
- * 2. Unbounded Abyssal Darkening (`uDiveDarkness`): surrounding turquoise pool & sunlit caustics
- *    sink away into deep midnight ocean trench darkness as you press infinitely deeper
- * 3. Radially Inward Imploding Water-Pressure Waves: concentric high-pressure ripples rush
- *    from the outer dark edges inward toward the rolling sphere, accelerating with depth
- * 4. Surface Breach Burst (`uBreachBurst`): releasing shoots instantly out of the dark abyss
- *    back into bright sunlit caustics with an outward tsunami shockwave!
+ * 1. Dynamic `uOrbCenterUv`: Ray-traced 3D translucent brushed-chrome rolling sphere, contact shadow,
+ *    expanding water crater, and Z-axis warp tunnel all track `(orb.x, orb.y)` as it ricochets & rolls home!
+ * 2. View ① Perspective Sink & Expanding Funnel: Pressing expands the displaced water crater across
+ *    the screen while `uOrbRadiusUv` sinks down along the Z-axis (`1.0x -> 0.38x`) and pops (`1.32x`) on breach.
+ * 3. View ② Log-Polar 3D Z-Axis Warp Tunnel (`-log(r) - uTime * warpSpeed`): 3 parallax layers of
+ *    spiral funnel rings, high-speed radial warp streaks, and deep-sea bioluminescent micro-bubbles
+ *    rush downward into the abyssal vanishing point while the ocean darkens (`uDiveDarkness`).
  */
 
 import { POOL_TUNING } from '../config/tuning.js';
@@ -92,6 +93,7 @@ in vec2 vUv;
 uniform sampler2D uState;
 uniform float uAspect;
 uniform float uTime;
+uniform vec2  uOrbCenterUv;
 uniform float uRawOrbDepth;
 uniform float uDiveDarkness;
 uniform float uBreachBurst;
@@ -107,11 +109,18 @@ uniform float uCausticsGain;
 uniform float uFresnelGain;
 uniform float uMetalReflect;
 uniform float uMetalTransp;
+uniform float uWarpGain;
 
 out vec4 fragColor;
 
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
 float causticPattern(vec2 p, float t) {
-  vec2 uv = p * 5.2;
+  vec2 uv = p * 4.6 + vec2(3.7, 2.3);
   float c = 0.0;
   vec2 i = uv;
   for (int n = 0; n < 3; n++) {
@@ -119,11 +128,15 @@ float causticPattern(vec2 p, float t) {
     i = uv + vec2(
       cos(t * 0.72 * fn - i.x * 1.35) + sin(t * 0.58 * fn + i.y * 1.45),
       sin(t * 0.66 * fn - i.y * 1.28) + cos(t * 0.81 * fn + i.x * 1.32)
-    ) * 0.65;
-    c += 1.0 / max(0.18, length(vec2(uv.x / (sin(i.x + t * 0.5) + 1.6), uv.y / (cos(i.y + t * 0.45) + 1.6))));
+    ) * 0.72;
+    vec2 diff = uv - i;
+    c += 1.0 / max(0.28, length(vec2(
+      diff.x / (sin(i.x + t * 0.5) * 0.32 + 0.88),
+      diff.y / (cos(i.y + t * 0.45) * 0.32 + 0.88)
+    )));
   }
   c /= 3.0;
-  return pow(clamp(c * 0.34, 0.0, 1.35), 2.8);
+  return pow(clamp(c * 0.34, 0.0, 1.15), 3.0);
 }
 
 vec2 ambientSwellGradient(vec2 p, float t) {
@@ -153,7 +166,6 @@ vec3 poolFloorTexture(vec2 p) {
   return mix(groutCol, stoneBase, 0.35 + 0.65 * tileMask);
 }
 
-// Chrome environment map that adapts seamlessly as the surrounding ocean dives into dark abyss!
 vec3 sampleChromeEnv(vec3 reflDir, vec2 wavePerturb, float darkness, float breach) {
   vec3 d = normalize(reflDir + vec3(wavePerturb * 0.45, 0.0));
   float elev = d.y;
@@ -162,10 +174,9 @@ vec3 sampleChromeEnv(vec3 reflDir, vec2 wavePerturb, float darkness, float breac
   vec3 surfaceHorizon = vec3(0.05, 0.13, 0.22);
   vec3 surfaceNadir   = vec3(0.14, 0.50, 0.68);
 
-  // In the deep abyss, environment becomes dramatic high-contrast cold metallic rim-lit dark indigo
-  vec3 abyssZenith  = vec3(0.42, 0.72, 0.92);
-  vec3 abyssHorizon = vec3(0.01, 0.03, 0.07);
-  vec3 abyssNadir   = vec3(0.03, 0.14, 0.26);
+  vec3 abyssZenith  = vec3(0.46, 0.78, 0.96);
+  vec3 abyssHorizon = vec3(0.01, 0.03, 0.08);
+  vec3 abyssNadir   = vec3(0.04, 0.18, 0.34);
 
   vec3 zenith  = mix(surfaceZenith,  abyssZenith,  darkness * 0.82);
   vec3 horizon = mix(surfaceHorizon, abyssHorizon, darkness * 0.92);
@@ -175,14 +186,14 @@ vec3 sampleChromeEnv(vec3 reflDir, vec2 wavePerturb, float darkness, float breac
   env = mix(nadir, env, smoothstep(-0.75, -0.02, elev));
 
   float strip = smoothstep(0.76, 0.95, dot(d, normalize(vec3(-0.48, 0.56, 0.67))));
-  env += mix(vec3(0.96, 0.99, 1.0), vec3(0.55, 0.85, 1.0), darkness) * strip * 0.82;
+  env += mix(vec3(0.96, 0.99, 1.0), vec3(0.58, 0.88, 1.0), darkness) * strip * 0.85;
   return env;
 }
 
-vec3 evalOceanColumn(vec2 metricPos, vec2 refractOffset, float waveFocus, float energyLog, float darkness, float breach) {
-  // As you dive infinitely deep, the pool floor recedes farther away below you and fades into abyssal blackness
-  float recedeScale = 1.0 + energyLog * 0.28;
-  vec2 recededPos = metricPos * recedeScale;
+vec3 evalOceanColumn(vec2 worldMetricPos, float orbDist, vec2 refractOffset, float waveFocus, float energyLog, float darkness, float breach) {
+  // Pool floor recedes downward along Z-axis as you plunge deeper into the funnel
+  float recedeScale = 1.0 + energyLog * 0.34;
+  vec2 recededPos = worldMetricPos * recedeScale;
 
   vec2 floorCoordR = recededPos + refractOffset * 0.92;
   vec2 floorCoordG = recededPos + refractOffset * 1.00;
@@ -193,83 +204,122 @@ vec3 evalOceanColumn(vec2 metricPos, vec2 refractOffset, float waveFocus, float 
   floorCol.g = poolFloorTexture(floorCoordG).g;
   floorCol.b = poolFloorTexture(floorCoordB).b;
 
-  // Sunlit caustics fade exponentially during deep dive, then flash brilliantly on surface breach!
   float causticExtinction = exp(-uRawOrbDepth * 0.92);
   float c1 = causticPattern(floorCoordG * 0.85, uTime * 0.85);
   float c2 = causticPattern(floorCoordB * 1.25 + vec2(1.7, -0.9), -uTime * 0.65);
   vec3 causticLight = vec3(0.25, 0.80, 0.98) * c1 + vec3(0.48, 0.94, 0.90) * c2 * 0.58;
-  float centerDist = length(metricPos);
 
-  float sunBoost = 1.0 + breach * 1.15;
-  floorCol += causticLight * uCausticsGain * waveFocus * causticExtinction * sunBoost * clamp(1.12 - centerDist * 0.35, 0.25, 1.25);
+  float sunBoost = 1.0 + breach * 1.18;
+  floorCol += causticLight * uCausticsGain * waveFocus * causticExtinction * sunBoost * clamp(1.14 - orbDist * 0.32, 0.25, 1.25);
 
-  // Beer-Lambert column depth grows unboundedly with uRawOrbDepth -> true deep-sea darkening!
-  float colDepth = 1.0 + centerDist * 0.5 + uRawOrbDepth * 1.35;
+  float colDepth = 1.0 + orbDist * 0.45 + uRawOrbDepth * 1.4;
   vec3 transmittance = exp(-colDepth * vec3(0.72, 0.26, 0.15));
 
   vec3 shallowScatter = vec3(0.014, 0.084, 0.156) * (1.0 + breach * 0.55);
-  vec3 abyssScatter   = vec3(0.002, 0.010, 0.025);
+  vec3 abyssScatter   = vec3(0.002, 0.009, 0.024);
   vec3 scatterColor   = mix(shallowScatter, abyssScatter, darkness);
 
   return floorCol * transmittance + scatterColor * (1.0 - transmittance);
 }
 
+/**
+ * 3-Layer Log-Polar Perspective Z-Axis Abyssal Warp Tunnel (View ① + ② Fusion)
+ * Projects concentric funnel walls, rushing speed streaks, and deep-sea micro-bubbles plunging into uOrbCenterUv!
+ */
+vec3 evalAbyssWarpTunnel(vec2 orbDelta, float r, float sphereR, float energyLog, float darkness) {
+  if (uRawOrbDepth <= 0.025) return vec3(0.0);
+
+  float warpMix = smoothstep(0.025, 0.52, uRawOrbDepth) * uWarpGain;
+  float throatMask = smoothstep(sphereR * 0.88, sphereR * 1.42, r);
+  if (warpMix * throatMask <= 0.001) return vec3(0.0);
+
+  float angle = atan(orbDelta.y, orbDelta.x);
+  // Perspective depth coordinate along the 3D funnel: larger logR = deeper down the Z-axis!
+  float logR = -log(max(0.012, r));
+  float warpSpeed = uInwardBaseSpeed * 0.78 + energyLog * (uInwardAccel * 0.92);
+
+  // Spiral whirlpool twist tightening near the center singularity
+  float twist = angle + (0.32 + energyLog * 0.40) / (r + 0.065) - uTime * (1.1 + energyLog * 0.35);
+
+  // Layer 1: Perspective-spaced expanding/plunging water-funnel rings
+  float zCoord1 = logR * (3.0 + energyLog * 0.55) - uTime * warpSpeed;
+  float funnelRibs = 0.5 + 0.5 * sin(zCoord1 * 2.8 + sin(twist * 3.0) * 0.65);
+  float ringGlow = pow(funnelRibs, 5.5) * exp(-r * 0.62);
+
+  // Layer 2: High-speed radial Z-axis warp streaks (穿梭速度流線)
+  float rayPhase = twist * 18.0 + sin(logR * 2.2 - uTime * 2.0) * 0.6;
+  float angularFilament = pow(max(0.0, cos(rayPhase)), 12.0);
+  float zStreakWave = 0.5 + 0.5 * sin(logR * 5.6 - uTime * (warpSpeed * 1.95) + sin(angle * 7.0) * 2.4);
+  float speedStreaks = angularFilament * pow(zStreakWave, 3.2) * smoothstep(1.35, 0.08, r);
+
+  // Layer 3: Rushing deep-sea bioluminescent micro-bubbles flying past into the abyss
+  float sectorCount = 20.0;
+  float normAngle = (angle + 3.14159265) / 6.2831853;
+  float zBubbleFlow = logR * 4.4 - uTime * (warpSpeed * 1.45);
+  vec2 cellId = floor(vec2(normAngle * sectorCount, zBubbleFlow));
+  vec2 cellUv = fract(vec2(normAngle * sectorCount, zBubbleFlow)) - 0.5;
+  float rnd = hash21(cellId);
+  vec2 jitter = vec2(fract(rnd * 13.7) - 0.5, fract(rnd * 29.3) - 0.5) * 0.48;
+  float bubbleDist = length((cellUv - jitter) * vec2(1.0, 0.65));
+  float spark = smoothstep(0.14, 0.02, bubbleDist) * step(0.58, rnd) * smoothstep(1.2, 0.1, r);
+
+  vec3 colRings   = vec3(0.09, 0.48, 0.78) * ringGlow * (0.55 + darkness * 0.55);
+  vec3 colStreaks = mix(vec3(0.22, 0.78, 1.0), vec3(0.46, 0.58, 1.0), 0.35 * darkness) * speedStreaks * (0.48 + min(0.75, energyLog * 0.28));
+  vec3 colSparks  = vec3(0.62, 0.94, 1.0) * spark * (0.42 + darkness * 0.48);
+
+  return (colRings + colStreaks + colSparks) * warpMix * throatMask;
+}
+
 void main() {
-  vec2 metricPos = (vUv - 0.5) * vec2(uAspect, 1.0);
-  float r = length(metricPos);
-  vec2 radialDir = r > 0.0001 ? (metricPos / r) : vec2(1.0, 0.0);
+  vec2 worldMetricPos = (vUv - 0.5) * vec2(uAspect, 1.0);
+  vec2 orbDelta = (vUv - uOrbCenterUv) * vec2(uAspect, 1.0);
+  float r = length(orbDelta);
+  vec2 radialDir = r > 0.0001 ? (orbDelta / r) : vec2(1.0, 0.0);
   vec2 swirlDir  = vec2(-radialDir.y, radialDir.x);
 
   vec4 sim = texture(uState, vUv);
   float waveH = sim.r;
   vec2 simGrad = sim.ba * 3.8;
-  vec2 swellGrad = ambientSwellGradient(metricPos, uTime);
+  vec2 swellGrad = ambientSwellGradient(worldMetricPos, uTime);
 
   float energyLog = log2(1.0 + uRawOrbDepth * 1.85);
-  float sphereR = uOrbRadiusUv * (1.0 + min(0.22, uReboundHeight * 0.32));
+  float sphereR = max(0.022, uOrbRadiusUv);
 
-  // 1. Local Displaced Water Meniscus around the full-sized rolling sphere
-  //    + Radially INWARD Imploding High-Pressure Waves!
-  float uLocal = r / max(0.04, sphereR * 1.65);
-  float ampPit = 0.05 + 0.34 * min(2.2, energyLog);
-  float ampRim = ampPit * uRimRatio * 1.55;
+  // 1. View ① Expanding Displaced Water Funnel Rim + View ② Inward Log-Polar Whirlpool Normal!
+  float funnelScale = max(0.05, sphereR * 1.55 + min(0.52, energyLog * 0.20));
+  float uLocal = r / funnelScale;
+  float ampPit = 0.05 + 0.38 * min(2.4, energyLog);
+  float ampRim = ampPit * uRimRatio * 1.65;
   float expInner = exp(-uLocal * uLocal);
-  float expOuter = exp(-0.56 * uLocal * uLocal);
-  float dHdu = ampPit * (2.0 * uLocal) * expInner + ampRim * (2.0 * uLocal - 1.12 * uLocal * uLocal * uLocal) * expOuter;
-  float dHdr = dHdu / max(0.04, sphereR * 1.65);
+  float expOuter = exp(-0.52 * uLocal * uLocal);
+  float dHdu = ampPit * (2.0 * uLocal) * expInner + ampRim * (2.0 * uLocal - 1.08 * uLocal * uLocal * uLocal) * expOuter;
+  float dHdr = dHdu / funnelScale;
 
-  // Radially INWARD imploding pressure ripples: phase = k * r + omega * t  => dr/dt = -omega/k < 0!
   float implosionGrad = 0.0;
-  float implosionCrestGlow = 0.0;
   if (uRawOrbDepth > 0.02) {
     float inwardSpeed = uInwardBaseSpeed + energyLog * uInwardAccel;
-    float ringFreq = 24.0 + energyLog * 13.5;
-    float angle = atan(metricPos.y, metricPos.x);
-
-    float p1 = r * ringFreq + uTime * inwardSpeed;
-    float p2 = r * (ringFreq * 1.62) + uTime * (inwardSpeed * 1.35) + angle * 2.0;
-    float waveVal = sin(p1) * 0.68 + sin(p2) * 0.32;
-    float waveDeriv = cos(p1) * 0.68 + cos(p2) * 0.32;
-
-    float mask = smoothstep(sphereR * 0.85, sphereR * 1.42, r) * exp(-r * 0.55);
-    float strength = min(0.95, energyLog * 0.36);
-    implosionGrad = waveDeriv * mask * strength;
-    implosionCrestGlow = pow(max(0.0, waveVal), 3.0) * mask * min(1.0, energyLog * 0.38);
+    float logR = -log(max(0.015, r));
+    float angle = atan(orbDelta.y, orbDelta.x);
+    float spiralPhase = -logR * (5.5 + energyLog * 1.8) + uTime * inwardSpeed * 1.25 + angle * 2.0;
+    float mask = smoothstep(sphereR * 0.85, sphereR * 1.5, r) * exp(-r * 0.5);
+    implosionGrad = cos(spiralPhase) * mask * min(1.05, energyLog * 0.38);
   }
 
+  float swirlTorque = min(0.38, energyLog * 0.13) * exp(-r * 1.85) * (0.7 + 0.3 * sin(atan(orbDelta.y, orbDelta.x) * 3.0 + uTime * 6.5));
   vec2 pressureGrad =
-    radialDir * (dHdr * 0.42 + implosionGrad * 0.58) +
-    swirlDir * (min(0.28, energyLog * 0.09) * exp(-r * 2.4) * sin(atan(metricPos.y, metricPos.x) * 3.0 + uTime * 6.5));
+    radialDir * (dHdr * 0.44 + implosionGrad * 0.56) +
+    swirlDir * swirlTorque;
 
-  vec2 totalSurfaceGrad = simGrad * (1.0 - uDiveDarkness * 0.35) + swellGrad + pressureGrad;
+  vec2 totalSurfaceGrad = simGrad * (1.0 - uDiveDarkness * 0.32) + swellGrad + pressureGrad;
   vec3 waterNormal = normalize(vec3(-totalSurfaceGrad.x * 2.45, -totalSurfaceGrad.y * 2.45, 1.0));
-  vec3 viewDir = normalize(vec3(-metricPos * 0.35, 1.0));
+  vec3 viewDir = normalize(vec3(-orbDelta * 0.35, 1.0));
 
-  // 2. Ocean Column Shading (Surface Turquoise -> Deep Abyssal Black-Blue)
+  // 2. Ocean Column Shading + 3-Layer Log-Polar Z-Axis Warp Tunnel!
   vec2 refractOffset = waterNormal.xy * uRefraction;
   float waveFocus = clamp(1.0 + (waveH + length(simGrad) * 0.95) * 1.35, 0.35, 2.2);
   vec3 waterBodyColor = evalOceanColumn(
-    metricPos,
+    worldMetricPos,
+    r,
     refractOffset,
     waveFocus,
     energyLog,
@@ -277,19 +327,18 @@ void main() {
     uBreachBurst
   );
 
-  // Subtle cold bioluminescent sheen on the inward-collapsing water pressure rings in the dark abyss
-  waterBodyColor += vec3(0.11, 0.46, 0.74) * implosionCrestGlow * (0.28 + uDiveDarkness * 0.42);
+  waterBodyColor += evalAbyssWarpTunnel(orbDelta, r, sphereR, energyLog, uDiveDarkness);
 
-  // Outward bright breach shockwave ring when shooting back into the light!
+  // Outward bright breach shockwave ring centered on the breaching sphere!
   if (uBreachBurst > 0.01) {
-    float breachRadius = (1.45 - min(1.4, uBreachBurst)) * 0.62;
+    float breachRadius = (1.48 - min(1.42, uBreachBurst)) * 0.65;
     float breachBand = exp(-pow((r - breachRadius) / 0.075, 2.0));
-    waterBodyColor += vec3(0.42, 0.88, 1.0) * breachBand * uBreachBurst * 0.42;
+    waterBodyColor += vec3(0.45, 0.90, 1.0) * breachBand * uBreachBurst * 0.46;
   }
 
-  // 3. Full-Size Ray-Traced 3D Translucent Brushed-Chrome Rolling Sphere at Screen Center!
-  vec2 liveWaveWobble = (simGrad + swellGrad + pressureGrad * 0.35) * (0.008 + uDiveDarkness * 0.016);
-  vec2 spherePos = metricPos + liveWaveWobble;
+  // 3. Dynamic Ray-Traced 3D Translucent Brushed-Chrome Rolling Sphere at uOrbCenterUv!
+  vec2 liveWaveWobble = (simGrad + swellGrad + pressureGrad * 0.32) * (0.007 + uDiveDarkness * 0.012);
+  vec2 spherePos = orbDelta + liveWaveWobble;
   float distToSphere = length(spherePos);
 
   vec3 finalColor = waterBodyColor;
@@ -300,12 +349,10 @@ void main() {
     float sz = sqrt(max(0.0, 1.0 - dot(sxy, sxy)));
     vec3 sNorm = normalize(vec3(sxy, sz));
 
-    // True 3D rolling sphere coordinates
     vec3 localP = uOrbRotMatrix * sNorm;
     float theta = atan(localP.y, localP.x);
     float phi   = acos(clamp(localP.z, -1.0, 1.0));
 
-    // Anisotropic brushed metal micro-grooves + rolling meridian bands
     float brushCoarse = sin(phi * 36.0 + sin(theta * 2.0) * 1.4);
     float brushFine   = sin(phi * 118.0 + theta * 3.0);
     float latSeam     = smoothstep(0.92, 0.995, abs(cos(phi * 2.0)));
@@ -319,21 +366,20 @@ void main() {
     );
     vec3 metalNorm = normalize(sNorm + transpose(uOrbRotMatrix) * localTangentPerturb);
 
-    // (a) Translucent Glass-Metal Core magnifying ocean light & pressure ripples behind the sphere
     vec2 lensOffset = -metalNorm.xy * sphereR * 1.38 + refractOffset * 0.5;
     vec3 magnifiedCore = evalOceanColumn(
-      metricPos + lensOffset,
+      worldMetricPos + lensOffset,
+      r,
       refractOffset * 0.6,
       waveFocus * 1.45,
       energyLog * 0.7,
-      uDiveDarkness * 0.82,
+      uDiveDarkness * 0.8,
       uBreachBurst
     );
-    magnifiedCore = magnifiedCore * vec3(1.25, 1.36, 1.48) +
-      mix(vec3(0.07, 0.22, 0.34), vec3(0.03, 0.12, 0.24), uDiveDarkness) * (0.6 + 0.4 * brushCoarse);
-    magnifiedCore += vec3(0.42, 0.86, 1.0) * seamGlow * (0.28 + uDiveDarkness * 0.22);
+    magnifiedCore = magnifiedCore * vec3(1.26, 1.38, 1.52) +
+      mix(vec3(0.07, 0.22, 0.34), vec3(0.05, 0.18, 0.34), uDiveDarkness) * (0.6 + 0.4 * brushCoarse);
+    magnifiedCore += vec3(0.46, 0.88, 1.0) * seamGlow * (0.28 + uDiveDarkness * 0.32);
 
-    // (b) Liquid-Chrome Metallic Reflection (stays gleaming & sculptural even in pitch-dark abyss!)
     vec3 sReflDir = reflect(-viewDir, metalNorm);
     vec3 chromeRefl = sampleChromeEnv(sReflDir, totalSurfaceGrad, uDiveDarkness, uBreachBurst);
     chromeRefl *= 0.88 + 0.16 * brushCoarse + 0.08 * brushFine;
@@ -342,26 +388,28 @@ void main() {
     vec3 rimLight = normalize(vec3(0.52, -0.42, 0.74));
     float sSpec1 = pow(max(dot(metalNorm, normalize(keyLight + viewDir)), 0.0), 155.0);
     float sSpec2 = pow(max(dot(metalNorm, normalize(rimLight + viewDir)), 0.0), 82.0);
-    chromeRefl += vec3(1.0) * sSpec1 * 1.38 + vec3(0.75, 0.92, 1.0) * sSpec2 * (0.68 + uDiveDarkness * 0.25);
+    chromeRefl += vec3(1.0) * sSpec1 * (1.38 + uReboundHeight * 0.5) + vec3(0.75, 0.92, 1.0) * sSpec2 * (0.7 + uDiveDarkness * 0.3);
 
     float chromeFresnel = mix(1.0 - uMetalTransp, 0.985, pow(1.0 - sz, 1.82)) * uMetalReflect;
     vec3 sphereSurfaceCol = mix(magnifiedCore, chromeRefl, clamp(chromeFresnel, 0.0, 0.96));
 
-    // High-pressure meniscus rim glow where imploding water waves slam against the rolling sphere!
+    // Glowing mercury core rim as the sphere sinks deep down the abyssal tunnel
     float edgeDist = length(sxy);
-    float meniscus = smoothstep(0.83, 0.97, edgeDist) * smoothstep(1.0, 0.95, edgeDist);
-    sphereSurfaceCol += vec3(0.65, 0.92, 1.0) * meniscus * (0.48 + min(0.5, energyLog * 0.18));
+    float meniscus = smoothstep(0.80, 0.965, edgeDist) * smoothstep(1.0, 0.945, edgeDist);
+    sphereSurfaceCol += vec3(0.62, 0.93, 1.0) * meniscus * (0.52 + min(0.68, energyLog * 0.24));
 
-    float sphereMask = smoothstep(sphereR, sphereR * 0.965, distToSphere);
+    float sphereMask = smoothstep(sphereR, sphereR * 0.955, distToSphere);
     finalColor = mix(waterBodyColor, sphereSurfaceCol, sphereMask);
     overWaterFresnelScale = mix(1.0, 0.12 + uDiveDarkness * 0.22, sphereMask);
   } else {
     float haloDist = (distToSphere - sphereR) / max(0.02, sphereR);
-    float contactShadow = exp(-haloDist * 3.2) * 0.26;
+    // In the deep abyss, add a soft bioluminescent vortex throat glow around the sunken sphere; on surface, contact shadow
+    float contactShadow = exp(-haloDist * 3.2) * 0.26 * (1.0 - uDiveDarkness * 0.65);
     finalColor *= 1.0 - contactShadow;
+    finalColor += vec3(0.14, 0.62, 0.95) * exp(-haloDist * 2.1) * uDiveDarkness * 0.22;
   }
 
-  // 4. Water Surface Fresnel & Specular Glints (dimming outside into abyssal pressure tunnel during dive)
+  // 4. Water Surface Fresnel & Specular Glints
   float cosTheta = clamp(dot(waterNormal, viewDir), 0.0, 1.0);
   float fresnel = 0.03 + 0.97 * pow(1.0 - cosTheta, 4.2);
   vec3 reflDir = reflect(-viewDir, waterNormal);
@@ -385,14 +433,14 @@ void main() {
   vec3 halfVec2  = normalize(lightDir2 + viewDir);
   float spec2 = pow(max(dot(waterNormal, halfVec2), 0.0), 95.0);
 
-  float specFade = 1.0 - uDiveDarkness * 0.52 + uBreachBurst * 0.35;
+  float specFade = 1.0 - uDiveDarkness * 0.48 + uBreachBurst * 0.35;
   finalColor += vec3(0.88, 0.96, 1.0) * (spec1 * 0.92 + broadSpec1 * 0.08) * overWaterFresnelScale * specFade;
   finalColor += vec3(1.0, 0.86, 0.65) * (spec2 * 0.36) * overWaterFresnelScale * (1.0 - uDiveDarkness * 0.75);
 
-  // Dynamic Abyssal Pressure Vignette: tightens inward from the screen edges as dive deepens!
-  float outerEdge = mix(1.24, 0.68, uDiveDarkness);
-  float vignette = smoothstep(outerEdge, 0.16, r);
-  float minAmbient = mix(0.68, 0.10, uDiveDarkness);
+  // Dynamic Abyssal Tunnel Vignette centered around uOrbCenterUv
+  float outerEdge = mix(1.28, 0.72, uDiveDarkness);
+  float vignette = smoothstep(outerEdge, 0.14, r);
+  float minAmbient = mix(0.68, 0.11, uDiveDarkness);
   finalColor *= minAmbient + (1.0 - minAmbient) * vignette;
 
   // Filmic tone mapping
@@ -439,6 +487,8 @@ export class WaterWebGLRenderer {
     this.cssHeight = 800;
     this.aspect = 1.6;
 
+    this.orbNormX = 0.5;
+    this.orbNormY = 0.5;
     this.rawOrbDepth = 0;
     this.diveDarkness = 0;
     this.breachBurst = 0;
@@ -578,16 +628,18 @@ export class WaterWebGLRenderer {
   }
 
   injectDisplacedRimWave() {
-    this.dropRipple(0.5, 0.5, this.orbRadiusUv * 1.45, 0.24, true);
+    this.dropRipple(this.orbNormX, this.orbNormY, Math.max(0.06, this.orbRadiusUv * 1.55), 0.28, true);
   }
 
   triggerExplosionWave(energyLog = 1.2) {
-    const amp = Math.min(1.15, 0.58 + energyLog * 0.24);
-    this.dropRipple(0.5, 0.5, 0.12, amp, true);
-    this.dropRipple(0.5, 0.5, 0.055, -amp * 0.45, false);
+    const amp = Math.min(0.72, 0.36 + energyLog * 0.14);
+    this.dropRipple(this.orbNormX, this.orbNormY, 0.105, amp, true);
+    this.dropRipple(this.orbNormX, this.orbNormY, 0.05, -amp * 0.35, false);
   }
 
   syncOrbFromWorld(orb) {
+    this.orbNormX = orb.x / Math.max(320, this.cssWidth);
+    this.orbNormY = orb.y / Math.max(320, this.cssHeight);
     this.rawOrbDepth = Math.max(0, orb.rawDepth);
     this.diveDarkness = Math.max(0, Math.min(1, orb.diveDarkness || 0));
     this.breachBurst = Math.max(0, orb.breachBurst || 0);
@@ -646,6 +698,7 @@ export class WaterWebGLRenderer {
     gl.uniform1i(gl.getUniformLocation(p, 'uState'), 0);
     gl.uniform1f(gl.getUniformLocation(p, 'uAspect'), this.aspect);
     gl.uniform1f(gl.getUniformLocation(p, 'uTime'), timeSec);
+    gl.uniform2f(gl.getUniformLocation(p, 'uOrbCenterUv'), this.orbNormX, 1.0 - this.orbNormY);
     gl.uniform1f(gl.getUniformLocation(p, 'uRawOrbDepth'), this.rawOrbDepth);
     gl.uniform1f(gl.getUniformLocation(p, 'uDiveDarkness'), this.diveDarkness);
     gl.uniform1f(gl.getUniformLocation(p, 'uBreachBurst'), this.breachBurst);
@@ -661,6 +714,7 @@ export class WaterWebGLRenderer {
     gl.uniform1f(gl.getUniformLocation(p, 'uFresnelGain'), this.tuning.water.fresnelSkyGlow);
     gl.uniform1f(gl.getUniformLocation(p, 'uMetalReflect'), this.tuning.water.metalReflectivity);
     gl.uniform1f(gl.getUniformLocation(p, 'uMetalTransp'), this.tuning.water.metalTransparency);
+    gl.uniform1f(gl.getUniformLocation(p, 'uWarpGain'), this.tuning.water.warpTunnelIntensity ?? 0.95);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -670,16 +724,18 @@ export class WaterWebGLRenderer {
     const { ctx, rings } = this.fallback2d;
     const w = this.canvas.width;
     const h = this.canvas.height;
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.7);
+    const ox = this.orbNormX * w;
+    const oy = this.orbNormY * h;
+    const grad = ctx.createRadialGradient(ox, oy, 20, ox, oy, Math.max(w, h) * 0.7);
     grad.addColorStop(0, this.diveDarkness > 0.4 ? '#041424' : '#0c3b5e');
     grad.addColorStop(1, '#020812');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    const r = Math.max(24, this.orbRadiusUv * h);
+    const r = Math.max(18, this.orbRadiusUv * h);
     ctx.beginPath();
-    ctx.arc(w * 0.5, h * 0.5, r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.65)';
+    ctx.arc(ox, oy, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.72)';
     ctx.fill();
 
     for (let i = rings.length - 1; i >= 0; i -= 1) {

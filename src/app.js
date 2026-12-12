@@ -117,6 +117,7 @@ if (orbHitBtn) {
     const normOffsetY = Math.max(-1, Math.min(1, (ev.clientY - cy) / halfR));
 
     world.pointerDownOrb(performance.now(), normOffsetX, normOffsetY);
+    waterRenderer.syncOrbFromWorld(world.orb);
     waterRenderer.injectDisplacedRimWave();
     sound.playSinkPulse(Math.min(1, world.orb.targetDepth * 0.25));
   });
@@ -221,8 +222,8 @@ function ingestPhotoFiles(files, dropX = window.innerWidth * 0.5, dropY = window
   updateHudCounters();
   showToast(
     photos.length > 5
-      ? `已倒入 ${photos.length} 張照片（6 張浮上水面，${photos.length - 6} 張潛伏水底等你壓球炸出！）`
-      : `已將 ${photos.length} 張生活畫面化為異形浮石丟入水池！`
+      ? `已倒入 ${photos.length} 張照片（6 顆水滴浮上水面，${photos.length - 6} 顆潛伏水底等你壓球炸出！）`
+      : `已將 ${photos.length} 張生活畫面化為液態水滴丟入水池！`
   );
   return photos.length;
 }
@@ -243,7 +244,7 @@ async function ingestArchiveFiles(files) {
     updateHudCounters();
     if (importModal) importModal.hidden = true;
     showToast(
-      `成功在本地化入 ${recordItems.length} 筆真實紀錄異形碎晶！（壓球深潛放開可噴出更多紀錄）`,
+      `成功在本地化入 ${recordItems.length} 筆真實紀錄液態水滴！（壓球深潛放開可伴隨氣泡噴出更多紀錄）`,
       4600
     );
   } catch (err) {

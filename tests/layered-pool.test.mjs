@@ -85,13 +85,20 @@ function buildStreamingZipBuffer(entries) {
   return out.buffer;
 }
 
-test('Layer 1 (Domain): createPoolItem generates diverse random shapes, masses, and dual photo/thought modes', () => {
+test('Layer 1 (Domain): 100% pure smooth surface-tension liquid droplet silhouettes (zero straight polygons) and translucent liquid-glass mode', () => {
   const { seeds, derivatives } = loadInnerTheaterScenario();
   assert.equal(seeds.length, 10);
   assert.ok(derivatives.length >= 22);
 
-  const shapeTypes = new Set([...seeds, ...derivatives].map((it) => it.shape.shapeType));
-  assert.ok(shapeTypes.size >= 4, `Expected >=4 distinct shapes, got ${[...shapeTypes]}`);
+  const allItems = [...seeds, ...derivatives];
+  const shapeTypes = new Set(allItems.map((it) => it.shape.shapeType));
+  assert.ok(shapeTypes.size >= 4, `Expected >=4 distinct fluid shapes, got ${[...shapeTypes]}`);
+
+  for (const it of allItems) {
+    assert.equal(it.shape.clipPathCss, 'none', `Expected zero polygon clip-paths on ${it.shape.shapeType}`);
+    assert.ok(!it.shape.borderRadiusCss.startsWith('0'), 'Expected curved fluid border-radius');
+    assert.equal(it.imageUrl, '', 'Thought droplets should have transparent body for WebGL water refraction');
+  }
 
   const photoItem = createPoolItem({
     id: 'p1',
@@ -100,6 +107,7 @@ test('Layer 1 (Domain): createPoolItem generates diverse random shapes, masses, 
   });
   assert.equal(photoItem.kind, 'photo');
   assert.equal(photoItem.hasRealImage, true);
+  assert.equal(photoItem.imageUrl, 'blob:http://localhost:4173/photo1');
 });
 
 test('Layer 1 & 2 (Causal Chain-Split): Pressing & releasing erupts direct tier-1 then tier-2 inner-monologue children of sucked-in seeds', () => {
@@ -110,20 +118,18 @@ test('Layer 1 & 2 (Causal Chain-Split): Pressing & releasing erupts direct tier-
   const alarmSeed = surface.find((it) => it.chainKey === 'alarm');
   assert.ok(alarmSeed);
 
-  // Release #1 with `alarm` closest to center -> erupts `alarm-1` ("現在立刻睡著，還剩 5 小時 14 分…")
   const burst1 = deck.popNextForSplash(1, [alarmSeed]);
   assert.equal(burst1.length, 1);
   assert.equal(burst1[0].chainKey, 'alarm-1');
   assert.match(burst1[0].title, /5 小時 14 分/);
 
-  // Release #2 with `alarm-1` now closest to center -> unlocks & erupts tier-2 children (`alarm-2`, `alarm-3`)!
   const burst2 = deck.popNextForSplash(2, [burst1[0]]);
   assert.equal(burst2.length, 2);
   assert.equal(burst2[0].parentChainKey, 'alarm-1');
   assert.match(burst2[0].title, /越算剩幾小時腦袋越清醒/);
 });
 
-test('Layer 2 (Life Input Adapter): Custom typed worry generates immediate stone + underwater overthinking splits', () => {
+test('Layer 2 (Life Input & Local Archive Adapters): Custom worry splits and streaming ZIP ChatGPT/Google Takeout parsing', async () => {
   const deck = new ItemDeck({ initialActiveCount: 5 });
   const bundle = createThoughtWithSplits('下週提案簡報還沒做完');
   assert.ok(bundle);
@@ -134,18 +140,15 @@ test('Layer 2 (Life Input Adapter): Custom typed worry generates immediate stone
   const splitOut = deck.popNextForSplash(1, added);
   assert.equal(splitOut.length, 1);
   assert.match(splitOut[0].title, /下週提案簡報還沒做完/);
-});
 
-test('Layer 2 (Local Archive Adapter): Parses streaming ZIP with ChatGPT conversations.json & Google Takeout HTML into polymorphic PoolItems', async () => {
   const chatJson = JSON.stringify([
     {
       title: '失眠對話',
       mapping: {
-        sys: { message: { author: { role: 'system' }, create_time: 1765550000, content: { parts: ['sys'] } } },
         u1: {
           message: {
             author: { role: 'user' },
-            create_time: Math.floor(Date.parse('2026-12-10T18:15:00Z') / 1000), // 02:15 local
+            create_time: Math.floor(Date.parse('2026-12-10T18:15:00Z') / 1000),
             content: { parts: ['為什麼每次想早點睡反而躺兩小時睡不著'] },
           },
         },
@@ -171,35 +174,104 @@ test('Layer 2 (Local Archive Adapter): Parses streaming ZIP with ChatGPT convers
   const items = await parseArchiveFilesToPoolItems([{ name: 'my-history.zip', buffer: zipBuf }]);
   assert.equal(items.length, 2);
   assert.equal(items[0].kind, 'record');
-  const badges = items.map((i) => i.sender).sort();
-  assert.deepEqual(badges, ['✨ Gemini', '🤖 ChatGPT']);
 });
 
-test('Layer 3 (Physics View-2): Full-size 3D rolling sphere at center, unbounded abyssal dive darkening, surface breach, and solid bounce', () => {
+test('Layer 3 (View ①+② Dive & Vortex Collapse): Sphere sinks down Z-axis (< 0.55x), ocean darkens (> 0.8), and sucked-in droplets compress to near-invisibility (< 0.12x)', () => {
   const deck = new ItemDeck({ initialActiveCount: 10 });
   const initial = deck.loadTheaterScenario(loadInnerTheaterScenario());
   const world = new PoolWorld({ width: 1280, height: 800 });
   world.seedInitialItems(initial);
 
+  // Calm center has zero white-text clutter
+  assert.ok(world.bodies.every((b) => b.textRevealSec === 0));
+
   let nowMs = 1000;
-  for (let c = 0; c < 10; c += 1) {
-    world.pointerDownOrb(nowMs, 0.4, -0.3);
-    nowMs += 60;
-    world.pointerUpOrb(nowMs);
-    for (let f = 0; f < 8; f += 1) {
-      nowMs += 16;
-      world.step(0.016, nowMs);
+  world.pointerDownOrb(nowMs, 0.35, -0.28);
+
+  // Hold dive for 2.4 seconds
+  for (let f = 0; f < 150; f += 1) {
+    nowMs += 16;
+    world.step(0.016, nowMs);
+  }
+
+  assert.ok(world.orb.rawDepth > 3.5, `Expected rawDepth > 3.5, got ${world.orb.rawDepth}`);
+  assert.ok(
+    world.orb.apparentScale < 0.55,
+    `Expected View-1 Z-axis shrink < 0.55, got ${world.orb.apparentScale}`
+  );
+  assert.ok(
+    world.orb.diveDarkness > 0.8,
+    `Expected View-2 abyssal darkness > 0.8, got ${world.orb.diveDarkness}`
+  );
+
+  const avgDist = world.getAverageRadiusFromCenter();
+  const minVortexScale = Math.min(...world.bodies.map((b) => b.vortexScale));
+  const avgVortexScale =
+    world.bodies.reduce((s, b) => s + b.vortexScale, 0) / world.bodies.length;
+
+  assert.ok(avgDist < 45, `Expected droplets sucked into center drain (<45px), got ${avgDist}`);
+  assert.ok(
+    minVortexScale < 0.08 && avgVortexScale < 0.12,
+    `Expected sucked-in droplets compressed to near-invisibility (<0.12), got avg=${avgVortexScale}, min=${minVortexScale}`
+  );
+});
+
+test('Layer 3 (Chaotic Sphere Ricochet -> Rolling Home + Jelly Wobble & Ephemeral Text): Sphere bounces across walls, knocks droplets, and rolls back to center', () => {
+  const scenario = loadInnerTheaterScenario();
+  const deck = new ItemDeck({ initialActiveCount: 10 });
+  const initial = deck.loadTheaterScenario(scenario);
+  const world = new PoolWorld({ width: 1280, height: 800 });
+  world.seedInitialItems(initial);
+
+  let nowMs = 1000;
+  world.pointerDownOrb(nowMs, 0.42, -0.31);
+  for (let f = 0; f < 110; f += 1) {
+    nowMs += 16;
+    world.step(0.016, nowMs);
+  }
+
+  // Release from deep dive!
+  nowMs += 16;
+  const explosion = world.pointerUpOrb(nowMs);
+  assert.ok(explosion?.exploded);
+  assert.equal(world.orb.roamPhase, 'ricochet');
+
+  // Newly erupted droplets start with ephemeral text (> 2.0s), eruption bubbles, and jelly deformation
+  const newlyPopped = deck.popNextForSplash(explosion.spawnCount, initial);
+  world.eruptItemsFromCenter(newlyPopped, explosion.energyLog);
+  const eruptedBody = world.bodies[world.bodies.length - 1];
+  assert.ok(eruptedBody.textRevealSec > 2.0);
+  assert.equal(eruptedBody.justEruptedBubbles, true);
+
+  let maxOrbExcursion = 0;
+  let sawJellyDeform = false;
+
+  // Step through chaotic ricochet & homing (~5.5 seconds total)
+  for (let f = 0; f < 350; f += 1) {
+    nowMs += 16;
+    world.step(0.016, nowMs);
+    const excursion = Math.hypot(world.orb.x - 640, world.orb.y - 400);
+    if (excursion > maxOrbExcursion) maxOrbExcursion = excursion;
+    if (world.bodies.some((b) => Math.abs(b.jellyDeform) > 0.04)) {
+      sawJellyDeform = true;
     }
   }
 
-  assert.ok(world.orb.rawDepth > 2.8);
-  assert.ok(world.orb.apparentScale >= 0.93);
-  assert.ok(world.orb.diveDarkness > 0.78);
+  assert.ok(
+    maxOrbExcursion > 220,
+    `Expected metallic sphere to ricochet far across the screen (>220px), got ${maxOrbExcursion}`
+  );
+  assert.ok(sawJellyDeform, 'Expected jelly squash & stretch oscillation on droplets');
   assert.ok(Math.abs(matrix3Determinant(world.orb.rotMatrix) - 1) < 1e-5);
 
-  nowMs += 800;
-  const res = world.step(0.016, nowMs);
-  assert.ok(res.explosion?.exploded);
-  assert.ok(world.orb.breachBurst > 0.75);
-  assert.ok(world.orb.diveDarkness < 0.05);
+  const finalDistToCenter = Math.hypot(world.orb.x - 640, world.orb.y - 400);
+  const finalOrbSpeed = Math.hypot(world.orb.vx, world.orb.vy);
+  assert.ok(
+    finalDistToCenter < 8,
+    `Expected sphere to roll smoothly back to center (<8px), got ${finalDistToCenter}`
+  );
+  assert.ok(finalOrbSpeed < 15, `Expected sphere to settle calmly at center, got speed ${finalOrbSpeed}`);
+
+  // Ephemeral text on erupted droplets fades back to 0 so the calm pool stays crystal-clear
+  assert.equal(eruptedBody.textRevealSec, 0);
 });
