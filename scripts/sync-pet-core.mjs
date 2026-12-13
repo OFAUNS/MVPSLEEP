@@ -121,6 +121,11 @@ for (const size of [16, 48, 128]) {
 
 if (existsSync(DESKTOP_DIR)) {
   syncCoreTo(join(DESKTOP_DIR, 'web', 'core'));
+  const desktopIconsDst = join(DESKTOP_DIR, 'icons');
+  mkdirSync(desktopIconsDst, { recursive: true });
+  for (const size of [32, 256]) {
+    writeFileSync(join(desktopIconsDst, `icon-${size}.png`), buildOrbIconPng(size));
+  }
 }
 
 function collectFilesRecursive(dir, relPrefix = '') {

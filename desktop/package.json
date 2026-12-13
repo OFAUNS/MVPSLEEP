@@ -1,0 +1,37 @@
+{
+  "name": "mvpsleep-orb-pet-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "活體水池 · Windows 全桌面透明 3D 金屬球桌寵（100% 共用 src/pet-core/）",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:exe": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.mvpsleep.orbpet",
+    "productName": "MVPSLEEP-Orb-Pet",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**/*",
+      "icons/**/*"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "icons/icon-256.png"
+    },
+    "portable": {
+      "artifactName": "MVPSLEEP-Orb-Pet.exe"
+    }
+  }
+}

@@ -18,5 +18,7 @@ Desktop.ini
 
 # Runtime
 node_modules/
+desktop/node_modules/
+desktop/dist/
 *.log
 tmp/

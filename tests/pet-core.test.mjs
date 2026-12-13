@@ -139,4 +139,16 @@ test('Shared Core Sync, Chrome Extension Integrity & Downloadable .zip Package',
   assert.deepEqual([...zip.subarray(0, 4)], [0x50, 0x4b, 0x03, 0x04], 'Valid ZIP local file header PK\\x03\\x04');
   assert.ok(zip.includes(Buffer.from('mvpsleep-orb-pet/manifest.json')), 'ZIP includes manifest.json');
   assert.ok(zip.includes(Buffer.from('mvpsleep-orb-pet/core/pet-widget.js')), 'ZIP includes shared pet-widget.js');
+
+  // Phase 2 Windows Desktop Pet shares the exact same pet-core byte-for-byte
+  const desktopCoreDst = join(ROOT, 'desktop', 'web', 'core');
+  for (const f of srcFiles) {
+    assert.equal(
+      readFileSync(join(desktopCoreDst, f), 'utf8'),
+      readFileSync(join(srcDir, f), 'utf8'),
+      `Expected synced desktop ${f} to match src/pet-core/${f}`
+    );
+  }
+  const desktopIcon256 = readFileSync(join(ROOT, 'desktop', 'icons', 'icon-256.png'));
+  assert.deepEqual([...desktopIcon256.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], 'Valid PNG header for desktop icon-256.png');
 });
