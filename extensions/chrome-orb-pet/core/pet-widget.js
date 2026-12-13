@@ -158,32 +158,113 @@ const SHADOW_STYLES = `
   position: fixed;
   left: 0;
   top: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 12px 18px rgba(0, 12, 28, 0.42));
+}
+
+.pet-waterline-ring {
+  position: absolute;
+  inset: -4px;
+  border: 1px solid rgba(224, 247, 255, 0.42);
+  box-shadow: 0 0 12px rgba(125, 211, 252, 0.24);
+  pointer-events: none;
+}
+
+.pet-droplet-media {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(
+    circle at 28% 22%,
+    rgba(224, 247, 255, 0.30) 0%,
+    rgba(10, 38, 66, 0.36) 52%,
+    rgba(6, 24, 46, 0.48) 100%
+  );
+  backdrop-filter: blur(3.5px) saturate(1.28);
+  -webkit-backdrop-filter: blur(3.5px) saturate(1.28);
+  box-shadow:
+    inset 0 2.5px 5px rgba(255, 255, 255, 0.80),
+    inset -2.5px -3px 8px rgba(56, 189, 248, 0.45),
+    inset 2.5px -2px 7px rgba(167, 139, 250, 0.30),
+    inset 0 0 14px rgba(186, 238, 255, 0.18),
+    0 0 0 1px rgba(224, 247, 255, 0.42);
+}
+
+.pet-droplet-sheen {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 44% 24% at 30% 18%,
+      rgba(255, 255, 255, 0.66) 0%,
+      rgba(255, 255, 255, 0.08) 65%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 54% 26% at 66% 84%,
+      rgba(125, 228, 255, 0.30) 0%,
+      transparent 76%
+    );
+  pointer-events: none;
+}
+
+.pet-droplet-spark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, #ffffff 0%, var(--drop-accent, #38bdf8) 58%, transparent 100%);
+  box-shadow: 0 0 10px var(--drop-accent, #38bdf8);
+  opacity: 0.25;
+  pointer-events: none;
+}
+
+.pet-droplet-face {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 6px 9px;
-  box-sizing: border-box;
+  padding: 14% 13%;
   pointer-events: none;
-  will-change: transform, opacity;
-  color: #f8fafc;
+}
+
+.pet-droplet-tag {
+  display: inline-block;
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.4px;
+  font-weight: 600;
+  color: #e0f2fe;
+  background: rgba(4, 18, 34, 0.48);
+  border: 1px solid rgba(186, 230, 253, 0.34);
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-bottom: 4px;
+}
+
+.pet-droplet-text {
+  margin: 0;
   font-size: 11px;
   font-weight: 600;
-  line-height: 1.25;
-  text-shadow: 0 1px 4px rgba(0, 8, 22, 0.85);
-  background: radial-gradient(
-    circle at 28% 24%,
-    rgba(255, 255, 255, 0.36) 0%,
-    rgba(125, 211, 252, 0.18) 42%,
-    rgba(6, 26, 48, 0.56) 100%
-  );
-  border: 1px solid rgba(224, 247, 255, 0.48);
-  box-shadow:
-    inset 0 2px 4px rgba(255, 255, 255, 0.72),
-    inset -2px -2px 6px rgba(56, 189, 248, 0.4),
-    0 10px 18px rgba(0, 10, 26, 0.36);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  line-height: 1.3;
+  color: #f8fafc;
+  text-shadow: 0 1px 6px rgba(0, 8, 20, 0.92);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
 }
 `;
 
@@ -256,8 +337,36 @@ export function mountPetWidget({
         el.className = 'pet-droplet';
         el.style.width = `${d.width}px`;
         el.style.height = `${d.height}px`;
-        el.style.borderRadius = d.borderRadiusCss;
-        el.textContent = d.text;
+        el.style.setProperty('--drop-accent', d.accent || '#38bdf8');
+
+        const ring = doc.createElement('div');
+        ring.className = 'pet-waterline-ring';
+        ring.style.borderRadius = d.borderRadiusCss;
+
+        const media = doc.createElement('div');
+        media.className = 'pet-droplet-media';
+        media.style.borderRadius = d.borderRadiusCss;
+
+        const spark = doc.createElement('span');
+        spark.className = 'pet-droplet-spark';
+
+        const sheen = doc.createElement('div');
+        sheen.className = 'pet-droplet-sheen';
+
+        const face = doc.createElement('div');
+        face.className = 'pet-droplet-face';
+
+        const tag = doc.createElement('span');
+        tag.className = 'pet-droplet-tag';
+        tag.textContent = d.tag || '日常碎片';
+
+        const text = doc.createElement('p');
+        text.className = 'pet-droplet-text';
+        text.textContent = d.text || '';
+
+        face.append(tag, text);
+        media.append(spark, sheen, face);
+        el.append(ring, media);
         stage.appendChild(el);
         dropletNodes.set(d.id, el);
       }

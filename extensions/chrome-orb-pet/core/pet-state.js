@@ -250,63 +250,102 @@ export class PetOrbState {
   }
 
   /**
-   * Spray bouncing translucent liquid droplets radially from the sphere!
-   * Count scales smoothly with accumulated `chargeDepth`; each droplet bounces off all 4 walls
-   * and fades away cleanly after `lifetimeSec` (default 5.0s).
+   * Spray Living-Water-Pool-style translucent liquid-glass droplets across the ENTIRE webpage!
+   * Aims a wide fan toward the open interior of the viewport so droplets ricochet across all 4 walls
+   * before gracefully shrinking and fading out after `lifetimeSec` (default 5.0s).
    */
   spawnBurstDroplets(chargeDepth = 0.5) {
     const cfg = this.config.burstDroplets || {};
     const minC = cfg.minCount ?? 2;
     const maxC = cfg.maxCount ?? 14;
     const maxActive = cfg.maxActiveCount ?? 24;
+    const baseSize = cfg.baseSizePx ?? 112;
     const lifetimeSec = cfg.lifetimeSec ?? 5.0;
-    const minSpd = cfg.minSpeedPx ?? 440;
-    const maxSpd = cfg.maxSpeedPx ?? 980;
-    const phrases = cfg.phrases || ['深呼吸', '該睡了'];
-    const accents = cfg.accents || ['#38bdf8', '#67e8f9', '#a78bfa'];
+    const minSpd = cfg.minSpeedPx ?? 820;
+    const maxSpd = cfg.maxSpeedPx ?? 1580;
+    const items = cfg.items || [
+      { tag: '⏰ 鬧鐘倒數', text: '現在立刻睡著，還剩 5 小時 14 分…', accent: '#38bdf8' },
+    ];
 
     const energy = Math.log2(1 + chargeDepth * 2.2);
     const count = Math.min(maxC, Math.max(minC, Math.round(minC + energy * 3.8)));
     const spawned = [];
 
+    // Aim fan toward the open interior of the webpage so corner launches fly all the way across!
+    const toCenterAngle = Math.atan2(
+      this.viewportHeight * 0.48 - this.y,
+      this.viewportWidth * 0.48 - this.x
+    );
+    const fanHalfArc = 1.42; // ~162-degree open-page starburst fan
+    const archetypes = ['droplet', 'jelly-blob', 'bubble', 'ovoid', 'liquid-pill'];
+
     for (let i = 0; i < count; i += 1) {
       const seq = this.dropletSeq++;
-      const angle =
-        (i / count) * Math.PI * 2 +
-        this.timeSec * 1.9 +
-        Math.sin(seq * 5.7) * 0.28;
-      const speedRatio = 0.35 + ((seq * 37) % 65) / 100;
-      const speed = Math.min(maxSpd, (minSpd + energy * 165) * (0.72 + speedRatio * 0.52));
+      const frac = count === 1 ? 0 : (i / (count - 1)) * 2 - 1; // [-1..+1]
+      const jitter = Math.sin(seq * 5.7 + this.timeSec * 3.1) * 0.16;
+      const angle = toCenterAngle + frac * fanHalfArc + jitter;
 
-      const sizeScale = 0.84 + ((seq * 23) % 36) / 100;
-      const width = Math.round(78 * sizeScale);
-      const height = Math.round(62 * sizeScale);
-      const a = 42 + ((seq * 19) % 20);
-      const b = 40 + ((seq * 29) % 22);
-      const c = 44 + ((seq * 13) % 18);
-      const d = 38 + ((seq * 31) % 22);
+      const speedRatio = 0.35 + ((seq * 37) % 65) / 100;
+      const speed = Math.min(maxSpd, (minSpd + energy * 240) * (0.76 + speedRatio * 0.48));
+
+      const shapeType = archetypes[seq % archetypes.length];
+      const sizeScale = 0.86 + ((seq * 23) % 33) / 100;
+      let aspect = 1.0;
+      let borderRadiusCss = '50%';
+
+      if (shapeType === 'droplet') {
+        aspect = 0.96 + ((seq * 11) % 14) / 100;
+        const a = 42 + ((seq * 19) % 20);
+        const b = 40 + ((seq * 29) % 22);
+        const c = 44 + ((seq * 13) % 18);
+        const d = 38 + ((seq * 31) % 22);
+        borderRadiusCss = `${a}% ${100 - a}% ${b}% ${100 - b}% / ${c}% ${d}% ${100 - d}% ${100 - c}%`;
+      } else if (shapeType === 'jelly-blob') {
+        aspect = 1.06 + ((seq * 17) % 18) / 100;
+        const r0 = 38 + ((seq * 13) % 24);
+        const r1 = 40 + ((seq * 23) % 22);
+        const r2 = 42 + ((seq * 17) % 20);
+        const r3 = 38 + ((seq * 29) % 24);
+        borderRadiusCss = `${r0}% ${100 - r0}% ${r1}% ${100 - r1}% / ${r2}% ${r3}% ${100 - r3}% ${100 - r2}%`;
+      } else if (shapeType === 'bubble') {
+        aspect = 1.0;
+        borderRadiusCss = '50%';
+      } else if (shapeType === 'ovoid') {
+        aspect = 0.9 + ((seq * 7) % 16) / 100;
+        const a = 50 + ((seq * 13) % 14);
+        const b = 42 + ((seq * 19) % 16);
+        borderRadiusCss = `${a}% ${100 - a}% ${b}% ${100 - b}% / ${b}% ${a}% ${100 - a}% ${100 - b}%`;
+      } else {
+        aspect = 1.24 + ((seq * 11) % 16) / 100;
+        borderRadiusCss = '999px';
+      }
+
+      const width = Math.round(baseSize * sizeScale * Math.sqrt(aspect));
+      const height = Math.round((baseSize * sizeScale) / Math.sqrt(aspect));
+      const entry = items[seq % items.length];
 
       const drop = {
         id: `pet-drop-${seq}`,
-        x: this.x + Math.cos(angle) * 14,
-        y: this.y + Math.sin(angle) * 14,
+        x: this.x + Math.cos(angle) * 18,
+        y: this.y + Math.sin(angle) * 18,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
         width,
         height,
         radius: Math.round(Math.sqrt(width * height) * 0.44),
-        borderRadiusCss: `${a}% ${100 - a}% ${b}% ${100 - b}% / ${c}% ${d}% ${100 - d}% ${100 - c}%`,
-        accent: accents[seq % accents.length],
-        text: phrases[seq % phrases.length],
+        borderRadiusCss,
+        accent: entry.accent || '#38bdf8',
+        tag: entry.tag || '日常碎片',
+        text: entry.text || '深呼吸',
         ageSec: 0,
         lifetimeSec,
         scale: 0.14,
         opacity: 1,
-        jellyDeform: 0.42,
-        jellyVel: -3.2,
+        jellyDeform: 0.46,
+        jellyVel: -3.6,
         stretchAngleRad: angle,
-        angleDeg: ((seq * 17) % 20) - 10,
-        angularVel: (seq % 2 === 0 ? 1 : -1) * 24,
+        angleDeg: ((seq * 17) % 18) - 9,
+        angularVel: (seq % 2 === 0 ? 1 : -1) * 22,
       };
       this.droplets.push(drop);
       spawned.push(drop);

@@ -85,11 +85,20 @@ test('Pet Core (Proportional Charge-Up Spray -> 5s Auto-Fade Removal): Holding l
     `Expected long hold (${longRelease.dropletCount}) > short hold (${shortRelease.dropletCount})`
   );
   assert.equal(longPet.droplets.length, longRelease.dropletCount);
+  assert.ok(longPet.droplets.every((d) => d.tag && d.text.length >= 6 && d.width >= 90));
 
-  // Step 4.0s -> droplets still alive and bouncing inside viewport bounds
+  // Step 4.0s -> droplets travel across the full webpage (>45% of viewport width) and stay inside bounds
+  let maxTravel = 0;
+  const originX = longPet.x;
+  const originY = longPet.y;
   for (let i = 1; i <= 250; i += 1) {
     longPet.step(0.016, 4700 + i * 16, new Date('2026-12-14T01:25:00'));
+    for (const d of longPet.droplets) {
+      const dist = Math.hypot(d.x - originX, d.y - originY);
+      if (dist > maxTravel) maxTravel = dist;
+    }
   }
+  assert.ok(maxTravel > 500, `Expected droplets to fly across the full webpage (>500px), got ${maxTravel}`);
   assert.equal(longPet.droplets.length, longRelease.dropletCount);
   assert.ok(longPet.droplets.every((d) => d.x > 0 && d.x < 1000 && d.y > 0 && d.y < 700));
 
