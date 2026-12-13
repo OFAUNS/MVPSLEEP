@@ -429,11 +429,11 @@ export function mountPetWidget({
     }
   }
 
-  // Pointer interactions
+  // Pointer interactions (strictly use `win.performance.now()` so Document PiP child windows share the exact RAF clock!)
   let lastBrushPtr = null;
   const onHitPointerMove = (ev) => {
     if (state.isPressing) return;
-    const now = performance.now();
+    const now = win.performance.now();
     if (lastBrushPtr) {
       const dt = Math.max(0.01, (now - lastBrushPtr.t) / 1000);
       state.brush((ev.clientX - lastBrushPtr.x) / dt, (ev.clientY - lastBrushPtr.y) / dt);
@@ -449,17 +449,17 @@ export function mountPetWidget({
     if (ev.button !== 0) return;
     ev.preventDefault();
     hitBtn.setPointerCapture?.(ev.pointerId);
-    state.pointerDown(ev.clientX, ev.clientY, performance.now());
+    state.pointerDown(ev.clientX, ev.clientY, win.performance.now());
   };
 
   const onWindowPointerMove = (ev) => {
     if (!state.isPressing) return;
-    state.pointerMove(ev.clientX, ev.clientY, performance.now());
+    state.pointerMove(ev.clientX, ev.clientY, win.performance.now());
   };
 
   const onWindowPointerUp = () => {
     if (!state.isPressing) return;
-    const result = state.pointerUp(performance.now(), new Date());
+    const result = state.pointerUp(win.performance.now(), new Date());
     if (result.burst) {
       spawnBubbles(result.bubbleCount || 6);
       showWhisper(result.whisper);

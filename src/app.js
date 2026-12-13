@@ -19,6 +19,7 @@ import { PoolWorld } from './physics/pool-world.js';
 import { WaterWebGLRenderer } from './render/water-webgl.js';
 import { PoolDomView } from './render/pool-dom-view.js';
 import { WaterSoundEngine } from './audio/water-sound.js';
+import { PET_CONFIG } from './pet-core/pet-config.js';
 import { mountPetWidget } from './pet-core/pet-widget.js';
 
 const deck = new ItemDeck({ initialActiveCount: POOL_TUNING.deck.initialActiveCount });
@@ -206,8 +207,8 @@ document.getElementById('btn-launch-pip-pet')?.addEventListener('click', async (
     }
 
     const pipWin = await window.documentPictureInPicture.requestWindow({
-      width: 320,
-      height: 320,
+      width: 380,
+      height: 380,
     });
     activePipWindow = pipWin;
     pipWin.document.title = '透明金屬球迷你桌寵';
@@ -217,8 +218,18 @@ document.getElementById('btn-launch-pip-pet')?.addEventListener('click', async (
     const hint = pipWin.document.createElement('div');
     hint.textContent = '長按金屬球蓄力噴反彈水滴（5秒消失）· 拖曳可亂甩';
     hint.style.cssText =
-      'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);width:90%;text-align:center;font-size:11px;color:rgba(186,230,253,0.75);pointer-events:none;';
+      'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);width:92%;text-align:center;font-size:11px;color:rgba(186,230,253,0.75);pointer-events:none;';
     pipWin.document.body.appendChild(hint);
+
+    const pipConfig = {
+      ...PET_CONFIG,
+      burstDroplets: {
+        ...PET_CONFIG.burstDroplets,
+        baseSizePx: 88,
+        minSpeedPx: 460,
+        maxSpeedPx: 880,
+      },
+    };
 
     const pipPet = mountPetWidget({
       win: pipWin,
@@ -226,10 +237,11 @@ document.getElementById('btn-launch-pip-pet')?.addEventListener('click', async (
       bedtime: '23:30',
       forceLateNight: false,
       visible: true,
+      config: pipConfig,
       onOpenPool: () => window.focus(),
     });
-    pipPet.state.x = 160;
-    pipPet.state.y = 150;
+    pipPet.state.x = 190;
+    pipPet.state.y = 180;
 
     pipWin.addEventListener('pagehide', () => {
       pipPet.destroy();
