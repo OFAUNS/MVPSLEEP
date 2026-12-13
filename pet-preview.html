@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>透明金屬球桌寵 · 本機互動預覽（共用 pet-core）</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: linear-gradient(160deg, #f8fafc 0%, #e2e8f0 100%);
+        color: #0f172a;
+        font-family: 'Segoe UI', 'PingFang TC', 'Noto Sans TC', sans-serif;
+        padding: 40px 24px;
+      }
+      body.is-dark-page {
+        background: linear-gradient(160deg, #0b1120 0%, #1e293b 100%);
+        color: #e2e8f0;
+      }
+      .demo-article {
+        max-width: 720px;
+        margin: 0 auto;
+        background: rgba(255, 255, 255, 0.85);
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        border-radius: 20px;
+        padding: 28px 32px;
+        box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
+      }
+      body.is-dark-page .demo-article {
+        background: rgba(15, 23, 42, 0.72);
+        border-color: rgba(148, 163, 184, 0.16);
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 22px;
+      }
+      p {
+        line-height: 1.75;
+        font-size: 14.5px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin: 18px 0 22px;
+      }
+      button {
+        border: 1px solid rgba(14, 165, 233, 0.45);
+        background: rgba(14, 165, 233, 0.14);
+        color: inherit;
+        border-radius: 999px;
+        padding: 8px 15px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover {
+        background: rgba(14, 165, 233, 0.28);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="demo-article">
+      <h1>透明金屬球桌寵（共用 `src/pet-core/` 預覽）</h1>
+      <p>
+        這個頁面模擬一般瀏覽器分頁（白底／深色底皆可切換），右下角懸浮的即為
+        <strong>100% 透明去背 WebGL2 3D 拉絲金屬球</strong>：你可以直接拖曳、甩出讓它貼邊反彈滾動、按住不放體驗原地深呼吸吐氣泡、或雙擊開啟活體水池。
+      </p>
+      <div class="controls">
+        <button type="button" id="btn-toggle-bg">🌗 切換淺色／深色網頁背景</button>
+        <button type="button" id="btn-toggle-night">🌙 切換深夜模式（深海微光＋小水滴）</button>
+        <button type="button" id="btn-trigger-whisper">🫧 測試冒出溫柔小水滴</button>
+      </div>
+      <p>
+        這份核心程式完全不依賴 Chrome API，透過 <code>scripts/sync-pet-core.mjs</code>
+        一鍵同步至 <code>extensions/chrome-orb-pet/</code>（Chrome 擴充功能）以及未來 Phase 2 的 Windows 桌面桌寵外殼。
+      </p>
+    </main>
+
+    <script type="module">
+      import { mountPetWidget } from './src/pet-core/pet-widget.js';
+
+      let forceLateNight = false;
+      const widget = mountPetWidget({
+        bedtime: '23:30',
+        forceLateNight: false,
+        visible: true,
+      });
+
+      document.getElementById('btn-toggle-bg').addEventListener('click', () => {
+        document.body.classList.toggle('is-dark-page');
+      });
+
+      document.getElementById('btn-toggle-night').addEventListener('click', () => {
+        forceLateNight = !forceLateNight;
+        widget.updateSettings({ forceLateNight });
+      });
+
+      document.getElementById('btn-trigger-whisper').addEventListener('click', () => {
+        widget.triggerWhisper();
+      });
+    </script>
+  </body>
+</html>

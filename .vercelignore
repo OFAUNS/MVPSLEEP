@@ -1,4 +1,7 @@
 tests/
 scripts/
+extensions/
+desktop/
+pet-preview.html
 README.md
 .git/

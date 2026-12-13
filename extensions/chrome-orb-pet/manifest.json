@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "活體水池 · 透明金屬球桌寵",
+  "version": "0.1.0",
+  "description": "懸浮在網頁角落的 3D 透明拉絲金屬球桌寵：支援拖曳滾動、長按吐氣泡、深夜變深海微光溫柔提醒作息，雙擊直達活體水池。",
+  "permissions": ["storage"],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "透明金屬球桌寵設定",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content-loader.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["chrome-pet-host.js", "core/*.js"],
+      "matches": ["http://*/*", "https://*/*"]
+    }
+  ]
+}

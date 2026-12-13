@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <title>透明金屬球桌寵設定</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        width: 280px;
+        padding: 16px;
+        background: radial-gradient(circle at 20% 0%, #0d2b49 0%, #04101f 100%);
+        color: #f0f9ff;
+        font-family: 'Segoe UI', 'PingFang TC', 'Noto Sans TC', system-ui, sans-serif;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+      }
+      .title {
+        margin: 0;
+        font-size: 14.5px;
+        font-weight: 700;
+      }
+      .badge {
+        font-size: 10.5px;
+        color: #6ee7b7;
+        background: rgba(16, 185, 129, 0.16);
+        border: 1px solid rgba(52, 211, 153, 0.35);
+        border-radius: 999px;
+        padding: 2px 8px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 9px 0;
+        border-top: 1px solid rgba(148, 218, 255, 0.14);
+        font-size: 12.8px;
+      }
+      .row label {
+        color: #bae6fd;
+      }
+      input[type='time'] {
+        background: rgba(3, 14, 28, 0.85);
+        color: #f8fafc;
+        border: 1px solid rgba(125, 211, 252, 0.4);
+        border-radius: 8px;
+        padding: 4px 8px;
+        font-size: 12.5px;
+      }
+      input[type='checkbox'] {
+        width: 17px;
+        height: 17px;
+        accent-color: #38bdf8;
+        cursor: pointer;
+      }
+      .open-pool-btn {
+        width: 100%;
+        margin-top: 12px;
+        padding: 9px 12px;
+        border: none;
+        border-radius: 999px;
+        background: linear-gradient(135deg, #38bdf8, #0284c7);
+        color: #031525;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .open-pool-btn:hover {
+        filter: brightness(1.08);
+      }
+      .hint {
+        margin: 10px 0 0;
+        font-size: 11px;
+        line-height: 1.5;
+        color: rgba(186, 230, 253, 0.72);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <h1 class="title">透明金屬球桌寵</h1>
+      <span class="badge">純本機</span>
+    </div>
+
+    <div class="row">
+      <label for="toggle-enabled">在網頁角落顯示金屬球</label>
+      <input type="checkbox" id="toggle-enabled" checked />
+    </div>
+
+    <div class="row">
+      <label for="input-bedtime">目標睡覺時間</label>
+      <input type="time" id="input-bedtime" value="23:30" />
+    </div>
+
+    <div class="row">
+      <label for="toggle-latenight">預覽深夜深海微光</label>
+      <input type="checkbox" id="toggle-latenight" />
+    </div>
+
+    <button type="button" id="btn-open-pool" class="open-pool-btn">
+      🌊 開啟全螢幕活體水池
+    </button>
+
+    <p class="hint">
+      拖曳可自由移動或輕甩彈邊；長按球體會原地蓄力吐出氣泡；雙擊球體隨時進入活體水池。
+    </p>
+
+    <script type="module" src="./popup.js"></script>
+  </body>
+</html>
