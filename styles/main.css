@@ -322,9 +322,13 @@ body {
   padding: 0;
   margin: 0;
   outline: none;
-  cursor: pointer;
+  cursor: grab;
   z-index: 12;
   touch-action: none;
+}
+
+.focus-orb-hit:active {
+  cursor: grabbing;
 }
 
 .focus-orb-hit:focus-visible {

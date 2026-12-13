@@ -118,10 +118,18 @@ if (orbHitBtn) {
     const normOffsetX = Math.max(-1, Math.min(1, (ev.clientX - cx) / halfR));
     const normOffsetY = Math.max(-1, Math.min(1, (ev.clientY - cy) / halfR));
 
-    world.pointerDownOrb(performance.now(), normOffsetX, normOffsetY);
+    world.pointerDownOrb(performance.now(), normOffsetX, normOffsetY, ev.clientX, ev.clientY);
     waterRenderer.syncOrbFromWorld(world.orb);
     waterRenderer.injectDisplacedRimWave();
     sound.playSinkPulse(Math.min(1, world.orb.targetDepth * 0.25));
+  });
+
+  window.addEventListener('pointermove', (ev) => {
+    if (!world.orb.isHeld) return;
+    const wake = world.pointerMoveOrb(ev.clientX, ev.clientY, performance.now());
+    if (wake) {
+      waterRenderer.dropRipple(wake.normX, wake.normY, wake.radius, wake.strength, false);
+    }
   });
 
   const onGlobalOrbRelease = () => {

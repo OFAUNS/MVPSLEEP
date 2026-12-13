@@ -95,9 +95,15 @@ export class PoolWorld {
       vy: 0,
       mass: orbMass,
       invMass: 1 / Math.max(1, orbMass),
-      roamPhase: 'idle',     // 'idle' | 'diving' | 'ricochet' | 'homing'
+      roamPhase: 'idle',     // 'idle' | 'diving' | 'dragging' | 'ricochet' | 'homing'
       phaseTimerSec: 0,
       lastPressOffset: { x: 0.28, y: -0.22 },
+      isDragging: false,
+      pressStartX: this.width / 2,
+      pressStartY: this.height / 2,
+      dragOffsetX: 0,
+      dragOffsetY: 0,
+      lastDragMoveMs: 0,
 
       rawDepth: 0,           // UNBOUNDED current dive depth in [0, infinity)
       targetDepth: 0,        // UNBOUNDED target dive depth driven by clicks / hold
@@ -321,8 +327,15 @@ export class PoolWorld {
    * Press or click the 3D metallic sphere (even while it is rolling back to center)!
    * Halts lateral motion and plunges down into the Z-axis abyssal vortex at `(orb.x, orb.y)`.
    */
-  pointerDownOrb(nowMs = 0, normOffsetX = 0.2, normOffsetY = -0.15) {
+  pointerDownOrb(nowMs = 0, normOffsetX = 0.2, normOffsetY = -0.15, clientX = this.orb.x, clientY = this.orb.y) {
     this.orb.isHeld = true;
+    this.orb.isDragging = false;
+    this.orb.pressStartX = clientX;
+    this.orb.pressStartY = clientY;
+    this.orb.dragOffsetX = this.orb.x - clientX;
+    this.orb.dragOffsetY = this.orb.y - clientY;
+    this.orb.lastDragMoveMs = nowMs;
+
     this.orb.holdStartedMs = nowMs;
     this.orb.comboActive = true;
     this.orb.lastInteractMs = nowMs;
@@ -348,6 +361,57 @@ export class PoolWorld {
   }
 
   /**
+   * Drag the metallic sphere across the water surface if moved >= 10px before plunging deep!
+   * Once deeply diving (`rawDepth >= 0.58`), small hand jitter stays locked in abyssal dive mode.
+   */
+  pointerMoveOrb(clientX, clientY, nowMs = 0) {
+    if (!this.orb.isHeld) return null;
+
+    if (!this.orb.isDragging) {
+      if (this.orb.rawDepth >= 0.58) return null;
+      const moved = Math.hypot(clientX - this.orb.pressStartX, clientY - this.orb.pressStartY);
+      if (moved < 10) return null;
+
+      // Seamlessly switch from early press into water-surface dragging!
+      this.orb.isDragging = true;
+      this.orb.comboActive = false;
+      this.orb.targetDepth = 0;
+      this.orb.rawDepth = 0;
+      this.orb.diveDarkness = 0;
+      this.orb.roamPhase = 'dragging';
+      this.orb.lastDragMoveMs = nowMs;
+    }
+
+    const dt = Math.max(0.008, (nowMs - this.orb.lastDragMoveMs) / 1000);
+    const orbBoundR = this.tuning.orb.baseRadiusPx + 8;
+    const nextX = Math.max(orbBoundR, Math.min(this.width - orbBoundR, clientX + this.orb.dragOffsetX));
+    const nextY = Math.max(orbBoundR, Math.min(this.height - orbBoundR, clientY + this.orb.dragOffsetY));
+
+    const instVx = (nextX - this.orb.x) / dt;
+    const instVy = (nextY - this.orb.y) / dt;
+    this.orb.vx = this.orb.vx * 0.42 + instVx * 0.58;
+    this.orb.vy = this.orb.vy * 0.42 + instVy * 0.58;
+    this.orb.x = nextX;
+    this.orb.y = nextY;
+    this.orb.lastDragMoveMs = nowMs;
+
+    const rollR = Math.max(28, this.orb.apparentRadiusPx);
+    this.orb.omega.x = (this.orb.vy / rollR) * 1.15;
+    this.orb.omega.y = (this.orb.vx / rollR) * 1.15;
+
+    const speed = Math.hypot(this.orb.vx, this.orb.vy);
+    if (speed > 95) {
+      return {
+        normX: this.orb.x / this.width,
+        normY: this.orb.y / this.height,
+        radius: 0.036,
+        strength: Math.min(0.36, speed / 2200),
+      };
+    }
+    return null;
+  }
+
+  /**
    * Brush / drag cursor across the sphere surface -> rolls the 3D sphere smoothly in cursor direction!
    */
   brushOrb(pointerVx = 0, pointerVy = 0) {
@@ -357,6 +421,30 @@ export class PoolWorld {
   }
 
   pointerUpOrb(nowMs = 0) {
+    if (this.orb.isDragging) {
+      this.orb.isHeld = false;
+      this.orb.isDragging = false;
+      this.orb.comboActive = false;
+      this.orb.lastInteractMs = nowMs;
+
+      if (nowMs - this.orb.lastDragMoveMs > 90) {
+        this.orb.vx *= 0.2;
+        this.orb.vy *= 0.2;
+      }
+
+      const maxSpd = this.tuning.orb.ricochetSpeedMax ?? 1520;
+      const spd = Math.hypot(this.orb.vx, this.orb.vy);
+      if (spd > maxSpd) {
+        const s = maxSpd / spd;
+        this.orb.vx *= s;
+        this.orb.vy *= s;
+      }
+
+      this.orb.roamPhase = Math.hypot(this.orb.vx, this.orb.vy) > 220 ? 'ricochet' : 'homing';
+      this.orb.phaseTimerSec = 0;
+      return null;
+    }
+
     const heldMs = nowMs - this.orb.holdStartedMs;
     this.orb.isHeld = false;
     this.orb.lastInteractMs = nowMs;
@@ -524,8 +612,8 @@ export class PoolWorld {
     this.orb.homeX = this.width * 0.5;
     this.orb.homeY = this.height * 0.5;
 
-    // 1. Unbounded Focus Orb dive progression & combo release
-    if (this.orb.isHeld) {
+    // 1. Unbounded Focus Orb dive progression & combo release (paused when dragging across surface)
+    if (this.orb.isHeld && !this.orb.isDragging) {
       this.orb.targetDepth += this.tuning.orb.sinkHoldRatePerSec * clampedDt;
       this.orb.lastInteractMs = nowMs;
       this.orb.roamPhase = 'diving';
@@ -911,7 +999,8 @@ export class PoolWorld {
           const ony = dyOrb / distOrb;
           const overlap = minOrbSep - distOrb;
 
-          const effOrbInvMass = this.orb.roamPhase === 'idle' ? 0 : this.orb.invMass;
+          const effOrbInvMass =
+            this.orb.roamPhase === 'idle' || this.orb.roamPhase === 'dragging' ? 0 : this.orb.invMass;
           const totalInv = b.invMass + effOrbInvMass;
 
           b.x += onx * overlap * (b.invMass / totalInv);

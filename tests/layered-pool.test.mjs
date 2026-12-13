@@ -291,3 +291,37 @@ test('Layer 3 (Reverse Deformation & Outward Expansion Ejection + Chaotic Sphere
   assert.ok(finalDistToCenter < 8, `Expected sphere to roll back to center (<8px), got ${finalDistToCenter}`);
   assert.equal(eruptedBody.textRevealSec, 0);
 });
+
+test('Layer 3 (Dual Gesture: Drag & Toss vs Stationary Deep-Dive): Dragging early rolls & tosses sphere without abyssal explosion; holding still stays locked in dive', () => {
+  const world = new PoolWorld({ width: 1280, height: 800 });
+  world.seedInitialItems(loadInnerTheaterScenario().seeds);
+
+  // Case A: Early drag & toss switches cleanly to 'dragging' -> 'ricochet' -> rolls home
+  world.pointerDownOrb(1000, 0.1, 0.1, 640, 400);
+  world.pointerMoveOrb(640 - 45, 400 - 30, 1020);
+  const wake = world.pointerMoveOrb(640 - 110, 400 - 75, 1040);
+  assert.equal(world.orb.roamPhase, 'dragging');
+  assert.equal(world.orb.rawDepth, 0);
+  assert.ok(wake && wake.strength > 0, 'Expected wake ripple while dragging metallic sphere');
+
+  const releaseRes = world.pointerUpOrb(1050);
+  assert.equal(releaseRes, null, 'Dragging release should toss sphere instead of triggering abyssal explosion');
+  assert.equal(world.orb.roamPhase, 'ricochet');
+
+  for (let i = 0; i < 360; i += 1) {
+    world.step(0.016, 1066 + i * 16);
+  }
+  assert.ok(Math.hypot(world.orb.x - 640, world.orb.y - 400) < 8, 'Expected tossed sphere to roll smoothly back to center');
+
+  // Case B: Stationary hold reaching deep dive (`rawDepth >= 0.58`) ignores small hand jitter
+  let t = 9000;
+  world.pointerDownOrb(t, 0.2, -0.2, 640, 400);
+  for (let i = 0; i < 40; i += 1) {
+    t += 16;
+    world.step(0.016, t);
+  }
+  assert.ok(world.orb.rawDepth >= 0.58);
+  world.pointerMoveOrb(665, 420, t + 16);
+  assert.equal(world.orb.isDragging, false);
+  assert.equal(world.orb.roamPhase, 'diving');
+});
