@@ -6,7 +6,7 @@
 export class WaterSoundEngine {
   constructor() {
     this.ctx = null;
-    this.enabled = false;
+    this.enabled = true;
     this.masterGain = null;
     this.ambientFilter = null;
     this.noiseSource = null;
@@ -50,6 +50,28 @@ export class WaterSoundEngine {
     this.noiseSource.start();
   }
 
+  /**
+   * Automatically initialize and resume Web Audio when enabled by default,
+   * complying seamlessly with browser Autoplay Policy on the first user gesture.
+   */
+  async unlockIfEnabled() {
+    if (!this.enabled) return false;
+    this.init();
+    if (!this.ctx) return false;
+    if (this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        return false;
+      }
+    }
+    if (this.ctx.state === 'running' && this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(0.32, this.ctx.currentTime, 0.25);
+      return true;
+    }
+    return false;
+  }
+
   async toggle(forceState) {
     this.enabled = typeof forceState === 'boolean' ? forceState : !this.enabled;
     if (this.enabled) {
@@ -76,7 +98,11 @@ export class WaterSoundEngine {
   }
 
   playSinkPulse(depth = 0.3) {
-    if (!this.ctx || !this.enabled) return;
+    if (!this.enabled) return;
+    if (!this.ctx || this.ctx.state === 'suspended') {
+      this.unlockIfEnabled();
+    }
+    if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -96,7 +122,11 @@ export class WaterSoundEngine {
    * Upward water rebound splash + rising bubble pops when new Mail items erupt!
    */
   playReboundSplash(spawnCount = 3) {
-    if (!this.ctx || !this.enabled) return;
+    if (!this.enabled) return;
+    if (!this.ctx || this.ctx.state === 'suspended') {
+      this.unlockIfEnabled();
+    }
+    if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
     for (let i = 0; i < Math.min(6, spawnCount + 1); i += 1) {

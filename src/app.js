@@ -328,6 +328,20 @@ document.getElementById('btn-sound-toggle')?.addEventListener('click', async (ev
   btn.textContent = on ? '🔊 水聲開啟' : '🔇 水聲';
 });
 
+// Sound is ON by default: attempt immediate start and auto-unlock on first user gesture
+sound.unlockIfEnabled();
+const unlockAudioOnFirstGesture = (ev) => {
+  if (ev.target?.closest?.('#btn-sound-toggle')) return;
+  sound.unlockIfEnabled().then((running) => {
+    if (running) {
+      window.removeEventListener('pointerdown', unlockAudioOnFirstGesture, true);
+      window.removeEventListener('keydown', unlockAudioOnFirstGesture, true);
+    }
+  });
+};
+window.addEventListener('pointerdown', unlockAudioOnFirstGesture, true);
+window.addEventListener('keydown', unlockAudioOnFirstGesture, true);
+
 // 7. Main 60fps Simulation & Optical Water Render Loop
 let prevFrameMs = performance.now();
 
