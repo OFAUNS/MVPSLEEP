@@ -10,6 +10,7 @@ const DEFAULT_SETTINGS = {
   enabled: true,
   bedtime: PET_CONFIG.defaultBedtime,
   forceLateNight: false,
+  welcomed: false,
 };
 
 function readSettings() {
@@ -23,6 +24,7 @@ function readSettings() {
         enabled: items?.enabled !== false,
         bedtime: typeof items?.bedtime === 'string' ? items.bedtime : DEFAULT_SETTINGS.bedtime,
         forceLateNight: Boolean(items?.forceLateNight),
+        welcomed: Boolean(items?.welcomed),
       });
     });
   });
@@ -38,6 +40,14 @@ async function initChromePet() {
       window.open(PET_CONFIG.poolUrl, '_blank', 'noopener');
     },
   });
+
+  // One-time friendly greeting on the very first webpage after installing the extension
+  if (settings.enabled && !settings.welcomed) {
+    setTimeout(() => {
+      widget.triggerWhisper('嗨！長按我蓄力噴反彈水滴（5秒消失）· 拖曳可亂甩 · 雙擊進活體水池');
+      chrome?.storage?.local?.set({ welcomed: true });
+    }, 1200);
+  }
 
   if (chrome?.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, areaName) => {

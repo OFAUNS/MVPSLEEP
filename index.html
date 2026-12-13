@@ -34,6 +34,10 @@
           ＋ 倒入我的生活碎片
         </button>
 
+        <button type="button" id="btn-open-pet-modal" class="hud-btn hud-pet-btn" title="免安裝置頂迷你球或下載 Chrome 透明球桌寵">
+          🫧 取得桌寵
+        </button>
+
         <button type="button" id="btn-reset-pool" class="hud-btn" title="重置回預設日常小劇場">
           ↺ 重置
         </button>
@@ -45,6 +49,42 @@
 
       <!-- 即時輕量狀態提示條 -->
       <div id="toast-banner" class="toast-banner" hidden aria-live="polite"></div>
+
+      <!-- 桌寵引導與下載面板（免安裝置頂 PiP ＋ Chrome 免費 .zip 擴充包） -->
+      <aside id="pet-guide-modal" class="import-modal pet-guide-modal" hidden aria-labelledby="pet-modal-title">
+        <div class="drawer-head">
+          <div>
+            <span class="privacy-badge">🫧 透明金屬球陪你滑任何網頁</span>
+            <h2 id="pet-modal-title">把這顆金屬球帶出活體水池</h2>
+          </div>
+          <button type="button" id="btn-close-pet-modal" class="drawer-close" aria-label="關閉">✕</button>
+        </div>
+
+        <div class="import-block" style="margin-top: 4px; padding-top: 8px; border-top: none;">
+          <span class="block-label">✨ 方式 1｜免下載、免解壓縮，立刻彈出置頂迷你球（Chrome / Edge）</span>
+          <button type="button" id="btn-launch-pip-pet" class="pip-launch-btn">
+            🚀 立即彈出置頂迷你金屬球試玩
+          </button>
+          <p class="pet-sub-hint">長按蓄力越久噴出越多反彈水滴（5 秒後自動消失），切分頁也會浮在螢幕角落。</p>
+        </div>
+
+        <div class="import-block">
+          <span class="block-label">📦 方式 2｜免費安裝 Chrome 透明去背桌寵擴充包</span>
+          <a
+            id="btn-download-pet-zip"
+            class="picker-action-btn zip-download-link"
+            href="./downloads/mvpsleep-orb-pet.zip"
+            download="mvpsleep-orb-pet.zip"
+          >
+            ⬇️ 下載 Chrome 透明金屬球桌寵 (.zip)
+          </a>
+          <ol class="pet-steps-list">
+            <li>將下載的 <code>mvpsleep-orb-pet.zip</code> 按右鍵<strong>解壓縮</strong></li>
+            <li>在 Chrome 網址列開啟 <code>chrome://extensions</code> 並打開右上角<strong>開發人員模式</strong></li>
+            <li>點擊左上角<strong>載入未封裝項目</strong>，選擇解壓縮後的資料夾即完成！</li>
+          </ol>
+        </div>
+      </aside>
 
       <!-- 三合一純本機生活碎片導入口（零登入、零上傳伺服器） -->
       <aside id="life-import-modal" class="import-modal" hidden aria-labelledby="import-modal-title">

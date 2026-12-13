@@ -7,9 +7,9 @@
  *    using Node's built-in `zlib.deflateSync` (zero npm dependencies).
  */
 
-import { mkdirSync, readdirSync, copyFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, copyFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { deflateSync } from 'node:zlib';
+import { deflateSync, deflateRawSync } from 'node:zlib';
 
 const ROOT = resolve(import.meta.dirname, '..');
 const CORE_SRC = join(ROOT, 'src', 'pet-core');
@@ -17,6 +17,8 @@ const CHROME_EXT_DIR = join(ROOT, 'extensions', 'chrome-orb-pet');
 const CHROME_CORE_DST = join(CHROME_EXT_DIR, 'core');
 const CHROME_ICONS_DST = join(CHROME_EXT_DIR, 'icons');
 const DESKTOP_DIR = join(ROOT, 'desktop');
+const DOWNLOADS_DIR = join(ROOT, 'downloads');
+const EXTENSION_ZIP_DST = join(DOWNLOADS_DIR, 'mvpsleep-orb-pet.zip');
 
 function crc32(buf) {
   let c = 0xffffffff;
@@ -121,4 +123,85 @@ if (existsSync(DESKTOP_DIR)) {
   syncCoreTo(join(DESKTOP_DIR, 'web', 'core'));
 }
 
-console.log(`Synced ${syncedCount} shared pet-core modules and generated 3 PNG icons.`);
+function collectFilesRecursive(dir, relPrefix = '') {
+  const out = [];
+  for (const name of readdirSync(dir).sort()) {
+    const full = join(dir, name);
+    const rel = relPrefix ? `${relPrefix}/${name}` : name;
+    if (statSync(full).isDirectory()) {
+      out.push(...collectFilesRecursive(full, rel));
+    } else {
+      out.push({ full, rel });
+    }
+  }
+  return out;
+}
+
+/**
+ * Package `extensions/chrome-orb-pet/` into a standard cross-platform ZIP archive
+ * (`downloads/mvpsleep-orb-pet.zip`) using pure Node `zlib.deflateRawSync`.
+ */
+function buildStandardZip(entries) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBytes = Buffer.from(entry.zipPath, 'utf8');
+    const rawBytes = readFileSync(entry.full);
+    const compressed = deflateRawSync(rawBytes, { level: 9 });
+    const crc = crc32(rawBytes);
+
+    const lfh = Buffer.alloc(30 + nameBytes.length);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(20, 4);
+    lfh.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    lfh.writeUInt16LE(8, 8);      // Deflate
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(compressed.length, 18);
+    lfh.writeUInt32LE(rawBytes.length, 22);
+    lfh.writeUInt16LE(nameBytes.length, 26);
+    nameBytes.copy(lfh, 30);
+
+    const localOffset = offset;
+    localParts.push(lfh, compressed);
+    offset += lfh.length + compressed.length;
+
+    const cd = Buffer.alloc(46 + nameBytes.length);
+    cd.writeUInt32LE(0x02014b50, 0);
+    cd.writeUInt16LE(20, 4);
+    cd.writeUInt16LE(20, 6);
+    cd.writeUInt16LE(0x0800, 8);
+    cd.writeUInt16LE(8, 10);
+    cd.writeUInt32LE(crc, 16);
+    cd.writeUInt32LE(compressed.length, 20);
+    cd.writeUInt32LE(rawBytes.length, 24);
+    cd.writeUInt16LE(nameBytes.length, 28);
+    cd.writeUInt32LE(localOffset, 42);
+    nameBytes.copy(cd, 46);
+    centralParts.push(cd);
+  }
+
+  const cdOffset = offset;
+  const cdBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+
+  return Buffer.concat([...localParts, cdBuf, eocd]);
+}
+
+mkdirSync(DOWNLOADS_DIR, { recursive: true });
+const extFiles = collectFilesRecursive(CHROME_EXT_DIR).map((f) => ({
+  full: f.full,
+  zipPath: `mvpsleep-orb-pet/${f.rel}`,
+}));
+const zipBuf = buildStandardZip(extFiles);
+writeFileSync(EXTENSION_ZIP_DST, zipBuf);
+
+console.log(
+  `Synced ${syncedCount} shared pet-core modules, generated 3 PNG icons, and packaged ${extFiles.length} files into downloads/mvpsleep-orb-pet.zip (${zipBuf.length} bytes).`
+);

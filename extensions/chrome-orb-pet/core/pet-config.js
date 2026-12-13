@@ -19,6 +19,36 @@ export const PET_CONFIG = {
   whisperDisplayMs: 6500,
   lateNightWhisperIntervalMs: 180000, // Gentle reminder every 3 min past bedtime
 
+  // Charge-up burst bouncing liquid droplets (more droplets the longer you hold, auto-fade after 5s)
+  burstDroplets: {
+    minCount: 2,
+    maxCount: 14,
+    maxActiveCount: 24,
+    lifetimeSec: 5.0,
+    fadeOutStartSec: 4.15,
+    minSpeedPx: 440,
+    maxSpeedPx: 980,
+    wallRestitution: 0.85,
+    drag: 0.992,
+    phrases: [
+      '再滑五分鐘',
+      '明早鬧鐘',
+      '先深呼吸',
+      '該關燈了',
+      '半夜嘴饞',
+      '明天再說',
+      '眼睛酸了',
+      '放空一下',
+      '雜念退散',
+      '放下手機',
+      '慢慢沉睡',
+      '今晚先這樣',
+      '別再滑啦',
+      '好好休息',
+    ],
+    accents: ['#38bdf8', '#67e8f9', '#a78bfa', '#34d399', '#fb7185', '#60a5fa'],
+  },
+
   whispers: {
     day: [
       '點我兩下，隨時把雜念壓進水池',

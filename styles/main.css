@@ -403,6 +403,55 @@ body {
   border-color: rgba(125, 211, 252, 0.58);
 }
 
+.hud-pet-btn {
+  border-color: rgba(103, 232, 249, 0.45);
+  color: #e0f2fe;
+}
+
+.pip-launch-btn {
+  width: 100%;
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #031525;
+  font-weight: 700;
+  border: none;
+  border-radius: 11px;
+  padding: 10px 14px;
+  font-size: 12.8px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(14, 165, 233, 0.32);
+  transition: transform 0.14s ease, filter 0.18s ease;
+}
+
+.pip-launch-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.zip-download-link {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+.pet-sub-hint {
+  margin: 7px 0 0;
+  font-size: 11.4px;
+  line-height: 1.5;
+  color: rgba(186, 230, 253, 0.78);
+}
+
+.pet-steps-list {
+  margin: 9px 0 0;
+  padding-left: 18px;
+  font-size: 11.6px;
+  line-height: 1.62;
+  color: rgba(224, 242, 254, 0.88);
+}
+
+.pet-steps-list li + li {
+  margin-top: 3px;
+}
+
 .toast-banner {
   position: fixed;
   top: 62px;

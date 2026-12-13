@@ -102,6 +102,10 @@ export class PetOrbState {
     this.reboundVel = 0;
     this.apparentScale = 1;
 
+    // Bouncing liquid droplets sprayed on charge release (auto-fade after 5.0s)
+    this.droplets = [];
+    this.dropletSeq = 1;
+
     // Sleep mood & whispers
     this.bedtime = bedtime;
     this.forceLateNight = Boolean(forceLateNight);
@@ -222,16 +226,19 @@ export class PetOrbState {
     }
 
     if (releasedDepth > 0.12) {
-      this.reboundPop = Math.min(0.28, 0.14 + releasedDepth * 0.06);
+      this.reboundPop = Math.min(0.32, 0.15 + Math.log2(1 + releasedDepth * 1.6) * 0.08);
       this.reboundVel = 0;
-      this.omega.x += 5.2;
-      this.omega.y -= 4.6;
+      this.omega.x += 5.2 + Math.min(4, releasedDepth);
+      this.omega.y -= 4.6 + Math.min(4, releasedDepth);
+
+      const spawnedDroplets = this.spawnBurstDroplets(releasedDepth);
       const whisper = pickWhisperLine(this.sleepPhase, nowDate, this.whisperSeq++, this.config);
       return {
         burst: true,
         wasDrag: false,
         chargeDepth: releasedDepth,
-        bubbleCount: 6,
+        bubbleCount: Math.min(12, 4 + Math.round(releasedDepth * 2)),
+        dropletCount: spawnedDroplets.length,
         whisper,
       };
     }
@@ -240,6 +247,75 @@ export class PetOrbState {
     this.omega.x += 3.2;
     this.omega.y += 2.8;
     return { burst: false, wasDrag: false };
+  }
+
+  /**
+   * Spray bouncing translucent liquid droplets radially from the sphere!
+   * Count scales smoothly with accumulated `chargeDepth`; each droplet bounces off all 4 walls
+   * and fades away cleanly after `lifetimeSec` (default 5.0s).
+   */
+  spawnBurstDroplets(chargeDepth = 0.5) {
+    const cfg = this.config.burstDroplets || {};
+    const minC = cfg.minCount ?? 2;
+    const maxC = cfg.maxCount ?? 14;
+    const maxActive = cfg.maxActiveCount ?? 24;
+    const lifetimeSec = cfg.lifetimeSec ?? 5.0;
+    const minSpd = cfg.minSpeedPx ?? 440;
+    const maxSpd = cfg.maxSpeedPx ?? 980;
+    const phrases = cfg.phrases || ['深呼吸', '該睡了'];
+    const accents = cfg.accents || ['#38bdf8', '#67e8f9', '#a78bfa'];
+
+    const energy = Math.log2(1 + chargeDepth * 2.2);
+    const count = Math.min(maxC, Math.max(minC, Math.round(minC + energy * 3.8)));
+    const spawned = [];
+
+    for (let i = 0; i < count; i += 1) {
+      const seq = this.dropletSeq++;
+      const angle =
+        (i / count) * Math.PI * 2 +
+        this.timeSec * 1.9 +
+        Math.sin(seq * 5.7) * 0.28;
+      const speedRatio = 0.35 + ((seq * 37) % 65) / 100;
+      const speed = Math.min(maxSpd, (minSpd + energy * 165) * (0.72 + speedRatio * 0.52));
+
+      const sizeScale = 0.84 + ((seq * 23) % 36) / 100;
+      const width = Math.round(78 * sizeScale);
+      const height = Math.round(62 * sizeScale);
+      const a = 42 + ((seq * 19) % 20);
+      const b = 40 + ((seq * 29) % 22);
+      const c = 44 + ((seq * 13) % 18);
+      const d = 38 + ((seq * 31) % 22);
+
+      const drop = {
+        id: `pet-drop-${seq}`,
+        x: this.x + Math.cos(angle) * 14,
+        y: this.y + Math.sin(angle) * 14,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        width,
+        height,
+        radius: Math.round(Math.sqrt(width * height) * 0.44),
+        borderRadiusCss: `${a}% ${100 - a}% ${b}% ${100 - b}% / ${c}% ${d}% ${100 - d}% ${100 - c}%`,
+        accent: accents[seq % accents.length],
+        text: phrases[seq % phrases.length],
+        ageSec: 0,
+        lifetimeSec,
+        scale: 0.14,
+        opacity: 1,
+        jellyDeform: 0.42,
+        jellyVel: -3.2,
+        stretchAngleRad: angle,
+        angleDeg: ((seq * 17) % 20) - 10,
+        angularVel: (seq % 2 === 0 ? 1 : -1) * 24,
+      };
+      this.droplets.push(drop);
+      spawned.push(drop);
+    }
+
+    while (this.droplets.length > maxActive) {
+      this.droplets.shift();
+    }
+    return spawned;
   }
 
   step(dt, nowMs = 0, nowDate = new Date()) {
@@ -262,14 +338,15 @@ export class PetOrbState {
       autoWhisper = pickWhisperLine('latenight', nowDate, this.whisperSeq++, this.config);
     }
 
-    // 2. Long-press mini-abyssal charge-up (when held still >= longPressMs)
+    // 2. Unbounded long-press mini-abyssal charge-up (hold longer -> spray more bouncing droplets!)
     if (this.isPressing && !this.isDragging) {
       const heldMs = nowMs - this.pressStartMs;
       if (heldMs >= (this.config.longPressMs ?? 320)) {
-        this.chargeDepth = Math.min(3.2, this.chargeDepth + 1.55 * clampedDt);
-        this.omega.z += (2.8 + this.chargeDepth * 1.4) * clampedDt;
-        this.omega.x += Math.sin(this.timeSec * 5.2) * 2.2 * clampedDt;
-        this.omega.y += Math.cos(this.timeSec * 4.4) * 2.0 * clampedDt;
+        this.chargeDepth += 1.65 * clampedDt;
+        const spinBoost = 1 + Math.log2(1 + this.chargeDepth);
+        this.omega.z += 3.2 * spinBoost * clampedDt;
+        this.omega.x += Math.sin(this.timeSec * 5.6) * 2.4 * spinBoost * clampedDt;
+        this.omega.y += Math.cos(this.timeSec * 4.8) * 2.2 * spinBoost * clampedDt;
       }
     }
 
@@ -350,6 +427,113 @@ export class PetOrbState {
       this.omega.z,
       clampedDt
     );
+
+    // 5. Update sprayed bouncing droplets (4-wall elastic bounce + jelly wobble + 5s auto-fade removal)
+    const dCfg = this.config.burstDroplets || {};
+    const dWallRest = dCfg.wallRestitution ?? 0.85;
+    const dDrag = Math.pow(dCfg.drag ?? 0.992, clampedDt * 60);
+    const fadeStart = dCfg.fadeOutStartSec ?? 4.15;
+
+    for (let i = this.droplets.length - 1; i >= 0; i -= 1) {
+      const d = this.droplets[i];
+      d.ageSec += clampedDt;
+      if (d.ageSec >= d.lifetimeSec) {
+        this.droplets.splice(i, 1);
+        continue;
+      }
+
+      // Smooth expansion on birth, then graceful shrink + fade during final 0.85s
+      if (d.ageSec >= fadeStart) {
+        const fadeT = Math.min(1, (d.ageSec - fadeStart) / Math.max(0.15, d.lifetimeSec - fadeStart));
+        d.opacity = Math.max(0, 1 - fadeT);
+        d.scale = 1 - fadeT * 0.72;
+      } else {
+        d.opacity = Math.min(1, d.ageSec * 8 + 0.35);
+        d.scale = Math.min(1, d.scale + (1 - d.scale) * (1 - Math.exp(-12 * clampedDt)));
+      }
+
+      // Jelly squash & stretch oscillator
+      if (Math.abs(d.jellyDeform) > 0.001 || Math.abs(d.jellyVel) > 0.005) {
+        d.jellyVel += (-185 * d.jellyDeform - 9.5 * d.jellyVel) * clampedDt;
+        d.jellyDeform = Math.max(-0.42, Math.min(0.42, d.jellyDeform + d.jellyVel * clampedDt));
+      }
+
+      d.vx *= dDrag;
+      d.vy *= dDrag;
+      d.x += d.vx * clampedDt;
+      d.y += d.vy * clampedDt;
+      d.angleDeg = Math.max(-20, Math.min(20, (d.angleDeg + d.angularVel * clampedDt) * Math.pow(0.35, clampedDt)));
+      d.angularVel *= Math.pow(0.15, clampedDt);
+
+      const halfW = d.width * 0.5;
+      const halfH = d.height * 0.5;
+      let hitWall = false;
+      let wallAngle = 0;
+
+      if (d.x < halfW + 6) {
+        d.x = halfW + 6;
+        d.vx = Math.abs(d.vx) * dWallRest;
+        hitWall = true;
+        wallAngle = 0;
+      } else if (d.x > this.viewportWidth - halfW - 6) {
+        d.x = this.viewportWidth - halfW - 6;
+        d.vx = -Math.abs(d.vx) * dWallRest;
+        hitWall = true;
+        wallAngle = 0;
+      }
+
+      if (d.y < halfH + 6) {
+        d.y = halfH + 6;
+        d.vy = Math.abs(d.vy) * dWallRest;
+        hitWall = true;
+        wallAngle = Math.PI * 0.5;
+      } else if (d.y > this.viewportHeight - halfH - 6) {
+        d.y = this.viewportHeight - halfH - 6;
+        d.vy = -Math.abs(d.vy) * dWallRest;
+        hitWall = true;
+        wallAngle = Math.PI * 0.5;
+      }
+
+      if (hitWall) {
+        const spd = Math.hypot(d.vx, d.vy);
+        d.stretchAngleRad = wallAngle;
+        d.jellyVel -= Math.min(6.5, 1.4 + spd * 0.01);
+      }
+    }
+
+    // Soft elastic collisions between sprayed droplets
+    for (let i = 0; i < this.droplets.length; i += 1) {
+      for (let j = i + 1; j < this.droplets.length; j += 1) {
+        const a = this.droplets[i];
+        const b = this.droplets[j];
+        const minSep = a.radius + b.radius;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.5 && dist < minSep) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const overlap = (minSep - dist) * 0.5;
+          a.x -= nx * overlap;
+          a.y -= ny * overlap;
+          b.x += nx * overlap;
+          b.y += ny * overlap;
+          const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (vn < 0) {
+            const imp = -0.9 * vn;
+            a.vx -= imp * nx;
+            a.vy -= imp * ny;
+            b.vx += imp * nx;
+            b.vy += imp * ny;
+            const colA = Math.atan2(ny, nx);
+            a.stretchAngleRad = colA;
+            b.stretchAngleRad = colA;
+            a.jellyVel -= 2.4;
+            b.jellyVel -= 2.4;
+          }
+        }
+      }
+    }
 
     return { bouncedWall, autoWhisper };
   }

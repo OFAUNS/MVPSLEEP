@@ -19,6 +19,7 @@ import { PoolWorld } from './physics/pool-world.js';
 import { WaterWebGLRenderer } from './render/water-webgl.js';
 import { PoolDomView } from './render/pool-dom-view.js';
 import { WaterSoundEngine } from './audio/water-sound.js';
+import { mountPetWidget } from './pet-core/pet-widget.js';
 
 const deck = new ItemDeck({ initialActiveCount: POOL_TUNING.deck.initialActiveCount });
 const world = new PoolWorld({
@@ -170,11 +171,90 @@ const archiveFileInput = document.getElementById('archive-file-input');
 
 document.getElementById('btn-open-importer')?.addEventListener('click', () => {
   if (!importModal) return;
+  const petModal = document.getElementById('pet-guide-modal');
+  if (petModal) petModal.hidden = true;
   importModal.hidden = !importModal.hidden;
   if (!importModal.hidden) {
     customThoughtInput?.focus();
   }
 });
+
+// 5b. Desktop Pet Modal (Instant PiP Mini-Orb + Free Chrome Extension .zip) & First-Visit Auto-Hint
+const petGuideModal = document.getElementById('pet-guide-modal');
+
+document.getElementById('btn-open-pet-modal')?.addEventListener('click', () => {
+  if (!petGuideModal) return;
+  if (importModal) importModal.hidden = true;
+  petGuideModal.hidden = !petGuideModal.hidden;
+});
+
+document.getElementById('btn-close-pet-modal')?.addEventListener('click', () => {
+  if (petGuideModal) petGuideModal.hidden = true;
+});
+
+let activePipWindow = null;
+document.getElementById('btn-launch-pip-pet')?.addEventListener('click', async () => {
+  if (!('documentPictureInPicture' in window)) {
+    showToast('目前瀏覽器不支援置頂迷你窗，建議改用下方 Chrome 擴充包 (.zip) 或用 Chrome/Edge 開啟！', 5200);
+    return;
+  }
+
+  try {
+    if (activePipWindow && !activePipWindow.closed) {
+      activePipWindow.focus();
+      return;
+    }
+
+    const pipWin = await window.documentPictureInPicture.requestWindow({
+      width: 320,
+      height: 320,
+    });
+    activePipWindow = pipWin;
+    pipWin.document.title = '透明金屬球迷你桌寵';
+    pipWin.document.body.style.cssText =
+      'margin:0;width:100vw;height:100vh;overflow:hidden;background:radial-gradient(circle at 50% 45%,#0b2b49 0%,#030b16 100%);font-family:system-ui,sans-serif;';
+
+    const hint = pipWin.document.createElement('div');
+    hint.textContent = '長按金屬球蓄力噴反彈水滴（5秒消失）· 拖曳可亂甩';
+    hint.style.cssText =
+      'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);width:90%;text-align:center;font-size:11px;color:rgba(186,230,253,0.75);pointer-events:none;';
+    pipWin.document.body.appendChild(hint);
+
+    const pipPet = mountPetWidget({
+      win: pipWin,
+      container: pipWin.document.body,
+      bedtime: '23:30',
+      forceLateNight: false,
+      visible: true,
+      onOpenPool: () => window.focus(),
+    });
+    pipPet.state.x = 160;
+    pipPet.state.y = 150;
+
+    pipWin.addEventListener('pagehide', () => {
+      pipPet.destroy();
+      activePipWindow = null;
+    });
+
+    if (petGuideModal) petGuideModal.hidden = true;
+    showToast('置頂迷你金屬球已彈出！切去其他分頁也能長按蓄力噴水滴', 4000);
+  } catch (err) {
+    showToast(`無法開啟置頂迷你窗：${err?.message || '請再試一次'}`, 4000);
+  }
+});
+
+// One-time friendly first-visit nudge so new visitors immediately know the floating orb pet exists
+try {
+  const hintKey = 'mvpsleep_pet_hint_seen_v1';
+  if (!window.localStorage.getItem(hintKey)) {
+    setTimeout(() => {
+      showToast('🫧 想讓這顆透明金屬球陪你滑任何網頁嗎？點右上角「🫧 取得桌寵」免費體驗！', 6500);
+      window.localStorage.setItem(hintKey, '1');
+    }, 2400);
+  }
+} catch {
+  // Ignore storage restrictions
+}
 
 document.getElementById('btn-close-importer')?.addEventListener('click', () => {
   if (importModal) importModal.hidden = true;

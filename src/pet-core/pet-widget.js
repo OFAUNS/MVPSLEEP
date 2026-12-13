@@ -153,44 +153,78 @@ const SHADOW_STYLES = `
   font-size: 10.4px;
   color: #7dd3fc;
 }
+
+.pet-droplet {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 6px 9px;
+  box-sizing: border-box;
+  pointer-events: none;
+  will-change: transform, opacity;
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-shadow: 0 1px 4px rgba(0, 8, 22, 0.85);
+  background: radial-gradient(
+    circle at 28% 24%,
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(125, 211, 252, 0.18) 42%,
+    rgba(6, 26, 48, 0.56) 100%
+  );
+  border: 1px solid rgba(224, 247, 255, 0.48);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.72),
+    inset -2px -2px 6px rgba(56, 189, 248, 0.4),
+    0 10px 18px rgba(0, 10, 26, 0.36);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
 `;
 
 export function mountPetWidget({
-  container = document.documentElement,
+  win = window,
+  container = win.document.documentElement,
   bedtime = PET_CONFIG.defaultBedtime,
   forceLateNight = false,
   visible = true,
-  onOpenPool = () => window.open(PET_CONFIG.poolUrl, '_blank', 'noopener'),
+  onOpenPool = () => win.open(PET_CONFIG.poolUrl, '_blank', 'noopener'),
   config = PET_CONFIG,
 } = {}) {
-  const host = document.createElement('div');
+  const doc = win.document;
+  const host = doc.createElement('div');
   host.id = 'mvpsleep-orb-pet-root';
   host.setAttribute('data-mvpsleep-pet', '1');
   const shadow = host.attachShadow({ mode: 'open' });
 
-  const styleEl = document.createElement('style');
+  const styleEl = doc.createElement('style');
   styleEl.textContent = SHADOW_STYLES;
 
-  const stage = document.createElement('div');
+  const stage = doc.createElement('div');
   stage.className = visible ? 'pet-stage' : 'pet-stage is-hidden';
 
-  const anchor = document.createElement('div');
+  const anchor = doc.createElement('div');
   anchor.className = 'pet-orb-anchor';
 
-  const canvas = document.createElement('canvas');
+  const canvas = doc.createElement('canvas');
   canvas.className = 'pet-orb-canvas';
   canvas.setAttribute('aria-hidden', 'true');
 
-  const hitBtn = document.createElement('button');
+  const hitBtn = doc.createElement('button');
   hitBtn.type = 'button';
   hitBtn.className = 'pet-orb-hit';
-  hitBtn.setAttribute('aria-label', '透明金屬球桌寵：拖曳移動、長按深呼吸吐氣泡、雙擊開啟活體水池');
-  hitBtn.title = '拖曳滾動 · 長按吐氣泡 · 雙擊開啟活體水池';
+  hitBtn.setAttribute('aria-label', '透明金屬球桌寵：拖曳移動、長按蓄力噴水滴、雙擊開啟活體水池');
+  hitBtn.title = '拖曳滾動 · 長按蓄力噴反彈水滴 · 雙擊開啟活體水池';
 
-  const whisperEl = document.createElement('div');
+  const whisperEl = doc.createElement('div');
   whisperEl.className = 'pet-whisper is-left';
-  const whisperTextEl = document.createElement('span');
-  const whisperHintEl = document.createElement('span');
+  const whisperTextEl = doc.createElement('span');
+  const whisperHintEl = doc.createElement('span');
   whisperHintEl.className = 'pet-whisper-hint';
   whisperHintEl.textContent = '點擊或雙擊球體 → 進入活體水池';
   whisperEl.append(whisperTextEl, whisperHintEl);
@@ -201,8 +235,8 @@ export function mountPetWidget({
   container.appendChild(host);
 
   const state = new PetOrbState({
-    viewportWidth: window.innerWidth,
-    viewportHeight: window.innerHeight,
+    viewportWidth: win.innerWidth,
+    viewportHeight: win.innerHeight,
     bedtime,
     forceLateNight,
     config,
@@ -210,6 +244,41 @@ export function mountPetWidget({
 
   const renderer = new PetOrbRenderer(canvas, config.canvasSizePx ?? 116);
   const halfBox = (config.canvasSizePx ?? 116) * 0.5;
+  const dropletNodes = new Map();
+
+  function syncDropletsDom() {
+    const activeIds = new Set();
+    for (const d of state.droplets) {
+      activeIds.add(d.id);
+      let el = dropletNodes.get(d.id);
+      if (!el) {
+        el = doc.createElement('div');
+        el.className = 'pet-droplet';
+        el.style.width = `${d.width}px`;
+        el.style.height = `${d.height}px`;
+        el.style.borderRadius = d.borderRadiusCss;
+        el.textContent = d.text;
+        stage.appendChild(el);
+        dropletNodes.set(d.id, el);
+      }
+
+      const sx = Math.max(0.56, 1 + (d.jellyDeform || 0));
+      const sy = 1 / sx;
+      const stretchDeg = ((d.stretchAngleRad || 0) * 180) / Math.PI;
+      const tx = (d.x - d.width * 0.5).toFixed(1);
+      const ty = (d.y - d.height * 0.5).toFixed(1);
+
+      el.style.opacity = d.opacity.toFixed(3);
+      el.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${d.scale.toFixed(3)}) rotateZ(${stretchDeg.toFixed(1)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)}) rotateZ(${(-stretchDeg + d.angleDeg).toFixed(1)}deg)`;
+    }
+
+    for (const [id, node] of dropletNodes.entries()) {
+      if (!activeIds.has(id)) {
+        node.remove();
+        dropletNodes.delete(id);
+      }
+    }
+  }
 
   let whisperTimer = null;
   let rafId = null;
@@ -219,7 +288,7 @@ export function mountPetWidget({
   function showWhisper(text) {
     if (!text) return;
     whisperTextEl.textContent = text;
-    const openOnLeft = state.x > window.innerWidth * 0.48;
+    const openOnLeft = state.x > win.innerWidth * 0.48;
     whisperEl.classList.toggle('is-left', openOnLeft);
     whisperEl.classList.toggle('is-right', !openOnLeft);
     whisperEl.classList.add('is-visible');
@@ -232,7 +301,7 @@ export function mountPetWidget({
 
   function spawnBubbles(count = 6) {
     for (let i = 0; i < count; i += 1) {
-      const b = document.createElement('span');
+      const b = doc.createElement('span');
       b.className = 'pet-bubble';
       const angle = (i / count) * Math.PI * 2 + (i % 2) * 0.4;
       const dx = Math.cos(angle) * (28 + (i % 3) * 14);
@@ -299,7 +368,7 @@ export function mountPetWidget({
   };
 
   const onResize = () => {
-    state.setViewport(window.innerWidth, window.innerHeight);
+    state.setViewport(win.innerWidth, win.innerHeight);
   };
 
   hitBtn.addEventListener('pointermove', onHitPointerMove);
@@ -307,12 +376,12 @@ export function mountPetWidget({
   hitBtn.addEventListener('pointerdown', onPointerDown);
   hitBtn.addEventListener('dblclick', onDoubleClick);
   whisperEl.addEventListener('click', onWhisperClick);
-  window.addEventListener('pointermove', onWindowPointerMove);
-  window.addEventListener('pointerup', onWindowPointerUp);
-  window.addEventListener('pointercancel', onWindowPointerUp);
-  window.addEventListener('resize', onResize);
+  win.addEventListener('pointermove', onWindowPointerMove);
+  win.addEventListener('pointerup', onWindowPointerUp);
+  win.addEventListener('pointercancel', onWindowPointerUp);
+  win.addEventListener('resize', onResize);
 
-  let prevMs = performance.now();
+  let prevMs = win.performance.now();
   function loop(nowMs) {
     if (destroyed) return;
     const dt = (nowMs - prevMs) / 1000;
@@ -327,12 +396,13 @@ export function mountPetWidget({
 
       anchor.style.transform = `translate3d(${(state.x - halfBox).toFixed(1)}px, ${(state.y - halfBox).toFixed(1)}px, 0)`;
       renderer.render(state);
+      syncDropletsDom();
     }
 
-    rafId = requestAnimationFrame(loop);
+    rafId = win.requestAnimationFrame(loop);
   }
 
-  rafId = requestAnimationFrame(loop);
+  rafId = win.requestAnimationFrame(loop);
 
   return {
     state,
@@ -358,17 +428,17 @@ export function mountPetWidget({
     },
     destroy() {
       destroyed = true;
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId) win.cancelAnimationFrame(rafId);
       if (whisperTimer) clearTimeout(whisperTimer);
       hitBtn.removeEventListener('pointermove', onHitPointerMove);
       hitBtn.removeEventListener('pointerleave', onHitPointerLeave);
       hitBtn.removeEventListener('pointerdown', onPointerDown);
       hitBtn.removeEventListener('dblclick', onDoubleClick);
       whisperEl.removeEventListener('click', onWhisperClick);
-      window.removeEventListener('pointermove', onWindowPointerMove);
-      window.removeEventListener('pointerup', onWindowPointerUp);
-      window.removeEventListener('pointercancel', onWindowPointerUp);
-      window.removeEventListener('resize', onResize);
+      win.removeEventListener('pointermove', onWindowPointerMove);
+      win.removeEventListener('pointerup', onWindowPointerUp);
+      win.removeEventListener('pointercancel', onWindowPointerUp);
+      win.removeEventListener('resize', onResize);
       host.remove();
     },
   };

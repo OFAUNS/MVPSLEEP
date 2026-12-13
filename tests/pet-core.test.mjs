@@ -60,25 +60,47 @@ test('Pet Core (Drag & Throw Physics): Toss glides, bounces off viewport walls, 
   assert.ok(Math.abs(matrix3Det(pet.rotMatrix) - 1) < 1e-5, 'Expected det(rotMatrix) === 1');
 });
 
-test('Pet Core (Long-Press Mini-Abyssal Burst): Holding >= 320ms charges sphere and releasing triggers bubble burst + whisper', () => {
-  const pet = new PetOrbState({ viewportWidth: 1280, viewportHeight: 800, forceLateNight: true });
-  pet.pointerDown(pet.x, pet.y, 2000);
-
-  for (let i = 1; i <= 60; i += 1) {
-    pet.step(0.016, 2000 + i * 16, new Date('2026-12-14T01:25:00'));
+test('Pet Core (Proportional Charge-Up Spray -> 5s Auto-Fade Removal): Holding longer sprays more bouncing droplets that vanish cleanly after 5s', () => {
+  // Short hold (~0.55s)
+  const shortPet = new PetOrbState({ viewportWidth: 1000, viewportHeight: 700, forceLateNight: true });
+  shortPet.pointerDown(shortPet.x, shortPet.y, 1000);
+  for (let i = 1; i <= 35; i += 1) {
+    shortPet.step(0.016, 1000 + i * 16, new Date('2026-12-14T01:25:00'));
   }
+  const shortRelease = shortPet.pointerUp(1600, new Date('2026-12-14T01:25:00'));
+  assert.equal(shortRelease.burst, true);
+  assert.ok(shortRelease.dropletCount >= 2, `Expected >=2 droplets on short hold, got ${shortRelease.dropletCount}`);
+  assert.ok(shortRelease.whisper.includes('01:25'));
 
-  assert.ok(pet.chargeDepth > 0.8, `Expected chargeDepth > 0.8, got ${pet.chargeDepth}`);
-  assert.ok(pet.apparentScale < 0.9, `Expected sphere shrink during charge, got ${pet.apparentScale}`);
+  // Long hold (~2.6s) -> sprays strictly more droplets (up to maxCount 14)
+  const longPet = new PetOrbState({ viewportWidth: 1000, viewportHeight: 700, forceLateNight: true });
+  longPet.pointerDown(longPet.x, longPet.y, 2000);
+  for (let i = 1; i <= 165; i += 1) {
+    longPet.step(0.016, 2000 + i * 16, new Date('2026-12-14T01:25:00'));
+  }
+  const longRelease = longPet.pointerUp(4700, new Date('2026-12-14T01:25:00'));
+  assert.equal(longRelease.burst, true);
+  assert.ok(
+    longRelease.dropletCount > shortRelease.dropletCount && longRelease.dropletCount <= 14,
+    `Expected long hold (${longRelease.dropletCount}) > short hold (${shortRelease.dropletCount})`
+  );
+  assert.equal(longPet.droplets.length, longRelease.dropletCount);
 
-  const release = pet.pointerUp(3000, new Date('2026-12-14T01:25:00'));
-  assert.equal(release.burst, true);
-  assert.equal(release.bubbleCount, 6);
-  assert.ok(release.whisper.includes('01:25'), `Expected formatted clock time in whisper, got "${release.whisper}"`);
-  assert.ok(pet.reboundPop > 0.15);
+  // Step 4.0s -> droplets still alive and bouncing inside viewport bounds
+  for (let i = 1; i <= 250; i += 1) {
+    longPet.step(0.016, 4700 + i * 16, new Date('2026-12-14T01:25:00'));
+  }
+  assert.equal(longPet.droplets.length, longRelease.dropletCount);
+  assert.ok(longPet.droplets.every((d) => d.x > 0 && d.x < 1000 && d.y > 0 && d.y < 700));
+
+  // Step another 1.15s (total 5.15s > 5.0s lifetime) -> ALL droplets faded and removed!
+  for (let i = 1; i <= 75; i += 1) {
+    longPet.step(0.016, 8700 + i * 16, new Date('2026-12-14T01:25:00'));
+  }
+  assert.equal(longPet.droplets.length, 0, 'Expected all sprayed droplets to vanish after 5 seconds');
 });
 
-test('Shared Core Sync & Chrome Extension Integrity: extensions/chrome-orb-pet/core matches src/pet-core byte-for-byte with valid manifest & PNG icons', () => {
+test('Shared Core Sync, Chrome Extension Integrity & Downloadable .zip Package', () => {
   const srcDir = join(ROOT, 'src', 'pet-core');
   const dstDir = join(ROOT, 'extensions', 'chrome-orb-pet', 'core');
   const srcFiles = readdirSync(srcDir).filter((f) => f.endsWith('.js')).sort();
@@ -103,4 +125,9 @@ test('Shared Core Sync & Chrome Extension Integrity: extensions/chrome-orb-pet/c
     const png = readFileSync(join(ROOT, 'extensions', 'chrome-orb-pet', 'icons', `icon-${size}.png`));
     assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], `Valid PNG header for icon-${size}.png`);
   }
+
+  const zip = readFileSync(join(ROOT, 'downloads', 'mvpsleep-orb-pet.zip'));
+  assert.deepEqual([...zip.subarray(0, 4)], [0x50, 0x4b, 0x03, 0x04], 'Valid ZIP local file header PK\\x03\\x04');
+  assert.ok(zip.includes(Buffer.from('mvpsleep-orb-pet/manifest.json')), 'ZIP includes manifest.json');
+  assert.ok(zip.includes(Buffer.from('mvpsleep-orb-pet/core/pet-widget.js')), 'ZIP includes shared pet-widget.js');
 });
